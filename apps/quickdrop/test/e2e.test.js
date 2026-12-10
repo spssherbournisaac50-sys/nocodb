@@ -268,3 +268,68 @@ describe('anonymous chat in the browser', () => {
     await receiver.context().close();
   });
 });
+
+describe('ads in the browser', () => {
+  let adSrv;
+  before(async () => {
+    // A hostile "ad" that tries to read the page and the address bar (where keys live).
+    const html = `<p>Ad</p><script>
+      let leak = 'blocked';
+      try { leak = String(parent.location.href) + ' ' + parent.document.title; } catch {}
+      try { localStorage.setItem('x', '1'); leak += ' storage-ok'; } catch {}
+      parent.postMessage({ probe: leak, ref: document.referrer }, '*');
+      try { top.location.href = 'https://example.com/hijack'; } catch {}
+    </script>`;
+    adSrv = await startServer({
+      iceServers: [],
+      ads: { enabled: true, html, placements: ['home', 'chat-home', 'received', 'delivered'], height: 120, label: 'Advertisement', adsTxt: '' },
+    });
+  });
+  after(() => adSrv?.stop());
+
+  test('an ad cannot read keys, the page or storage, and cannot redirect the page', async () => {
+    const page = await device();
+    await page.addInitScript(() => {
+      window.__probes = [];
+      window.addEventListener('message', (e) => e.data?.probe && window.__probes.push(e.data));
+    });
+    await page.goto(`${adSrv.base}/`);
+    await page.waitForSelector('.ad-slot iframe');
+    assert.equal(await page.getAttribute('.ad-slot iframe', 'sandbox'), 'allow-scripts allow-popups allow-popups-to-escape-sandbox');
+    await page.locator('.ad-slot').scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => window.__probes.length > 0);
+    const [probe] = await page.evaluate(() => window.__probes);
+    assert.equal(probe.probe, 'blocked');
+    assert.equal(probe.ref, '');
+    await page.waitForTimeout(300);
+    assert.equal(new URL(page.url()).origin, adSrv.base, 'the ad must not be able to navigate the page');
+    await page.context().close();
+  });
+
+  test('no ads inside chats or on transfer pages', async () => {
+    const sender = await device();
+    await sender.goto(`${adSrv.base}/`);
+    await sender.setInputFiles('.send-card input[type=file]', [file('a.txt', 100, 'text/plain')]);
+    await sender.click('.send-card .btn-primary');
+    await sender.waitForSelector('[data-testid=share-link]');
+    assert.equal(await sender.isVisible('.ad-slot'), false, 'no ad while waiting to send');
+    const link = await sender.inputValue('[data-testid=share-link]');
+
+    const receiver = await device();
+    await receiver.goto(link);
+    await receiver.waitForSelector('[data-testid=accept]');
+    assert.equal(await receiver.locator('.ad-slot').count(), 0, 'no ad on the accept screen');
+    await Promise.all([receiver.waitForEvent('download'), receiver.click('[data-testid=accept]')]);
+    await receiver.waitForSelector('[data-testid=done]');
+    assert.equal(await receiver.locator('.ad-slot[data-placement=received]').count(), 1, 'ad after receiving');
+    await sender.waitForSelector('.ad-slot[data-placement=delivered]');
+
+    await receiver.goto(`${adSrv.base}/chat`);
+    await receiver.waitForSelector('.ad-slot[data-placement=chat-home]');
+    await receiver.click('[data-testid=start-chat]');
+    await receiver.waitForSelector('[data-testid=chat-input]');
+    assert.equal(await receiver.locator('.ad-slot').count(), 0, 'no ad inside a chat');
+    await sender.context().close();
+    await receiver.context().close();
+  });
+});

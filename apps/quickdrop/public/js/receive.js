@@ -1,5 +1,6 @@
 import { api, explain, withRetry } from './api.js';
 import { chatDock } from './chat.js';
+import { adSlot } from './ads.js';
 import { scanQr } from './qr.js';
 import { locateChunk } from './shared/chunks.js';
 import { codeLookup, normalizeCode, openKeyWithCode } from './shared/code.js';
@@ -619,6 +620,7 @@ export function renderReceive(root, app, params) {
         files.length ? h('ul', { class: 'results' }, ...cards) : null,
         h('div', { class: 'actions-row' }, zipBtn, h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => app.navigate('/receive', { force: true }) }, 'Receive another')),
         files.length ? h('p', { class: 'hint' }, icon('lock'), 'Files stay on this page until you close it. Save them to keep them.') : null,
+        adSlot(app, 'received'),
       ),
     );
     // A single file is saved straight away, like a normal download.

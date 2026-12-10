@@ -680,3 +680,52 @@ describe('anonymous chat', () => {
     assert.equal(claim.status, 404);
   });
 });
+
+describe('ads', () => {
+  test('are off unless the owner configures an ad network', async () => {
+    const config = await api('GET', '/api/config');
+    assert.equal(config.body.ads, null);
+    assert.equal((await fetch(`${srv.base}/ads/frame`)).status, 404);
+    assert.equal((await fetch(`${srv.base}/ads.txt`)).status, 404);
+  });
+
+  test('run isolated in their own frame, only in approved places', async () => {
+    const adSrv = await startServer({
+      ads: {
+        enabled: true,
+        html: '<div id="ad">Sponsored</div><script>window.x = 1</script>',
+        placements: ['home', 'received'],
+        height: 250,
+        label: 'Advertisement',
+        adsTxt: 'example.com, pub-123, DIRECT',
+      },
+    });
+    try {
+      const adApi = client(adSrv.base);
+      const config = await adApi('GET', '/api/config');
+      assert.deepEqual(config.body.ads, { placements: ['home', 'received'], height: 250, label: 'Advertisement' });
+
+      const frame = await fetch(`${adSrv.base}/ads/frame?slot=home`);
+      assert.equal(frame.status, 200);
+      assert.match(await frame.text(), /<div id="ad">Sponsored<\/div>/);
+      assert.match(frame.headers.get('content-security-policy'), /frame-ancestors 'self'/);
+      assert.equal(frame.headers.get('x-frame-options'), 'SAMEORIGIN');
+
+      // The app pages themselves keep the strict policy: no third-party scripts.
+      const page = await fetch(`${adSrv.base}/`);
+      assert.match(page.headers.get('content-security-policy'), /script-src 'self'/);
+      assert.equal(page.headers.get('x-frame-options'), 'DENY');
+
+      assert.equal(await (await fetch(`${adSrv.base}/ads.txt`)).text(), 'example.com, pub-123, DIRECT\n');
+    } finally {
+      await adSrv.stop();
+    }
+  });
+
+  test('placements are limited to the safe list', async () => {
+    const { loadConfig } = await import('../server/config.js');
+    const config = loadConfig({}, { ADS_HTML: '<b>ad</b>', ADS_PLACEMENTS: 'home,chat-room,during-transfer,received' });
+    assert.deepEqual(config.ads.placements, ['home', 'received']);
+    assert.equal(loadConfig({}, { ADS_HTML: '<b>ad</b>', ADS_DISABLED: 'true' }).ads.enabled, false);
+  });
+});

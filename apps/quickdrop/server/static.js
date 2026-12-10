@@ -29,6 +29,7 @@ const APP_ROUTES = [
   /^\/receive\/?$/,
   /^\/account\/?$/,
   /^\/chat\/?$/,
+  /^\/privacy\/?$/,
   /^\/r\/[A-Za-z0-9_-]{22}\/?$/,
   /^\/c\/[A-Za-z0-9_-]{22}\/?$/,
 ];

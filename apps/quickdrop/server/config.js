@@ -37,6 +37,26 @@ function iceServers(env) {
   return servers;
 }
 
+// The only places an ad may appear. Never inside a chat, never during a
+// transfer, never on a page that is still waiting for the other device.
+export const AD_PLACEMENTS = ['home', 'chat-home', 'received', 'delivered'];
+
+function adsConfig(env) {
+  const html = env.ADS_HTML || (env.ADS_HTML_BASE64 ? Buffer.from(env.ADS_HTML_BASE64, 'base64').toString('utf8') : '');
+  const placements = (env.ADS_PLACEMENTS ?? AD_PLACEMENTS.join(','))
+    .split(',')
+    .map((s) => s.trim())
+    .filter((p) => AD_PLACEMENTS.includes(p));
+  return {
+    enabled: Boolean(html.trim()) && !bool(env.ADS_DISABLED, false) && placements.length > 0,
+    html,
+    placements,
+    height: Math.min(Math.max(num(env.ADS_HEIGHT, 280), 50), 600),
+    label: (env.ADS_LABEL || 'Advertisement').slice(0, 40),
+    adsTxt: env.ADS_TXT || '',
+  };
+}
+
 export function loadConfig(overrides = {}, env = process.env) {
   const base = {
     appName: env.APP_NAME || 'Switch Text',
@@ -87,6 +107,8 @@ export function loadConfig(overrides = {}, env = process.env) {
       socketsPerMinute: num(env.RATE_SOCKETS_PER_MIN, 60),
     },
     iceServers: iceServers(env),
+    ads: adsConfig(env),
+    contactEmail: env.CONTACT_EMAIL || '',
   };
   return {
     ...base,
@@ -94,5 +116,6 @@ export function loadConfig(overrides = {}, env = process.env) {
     limits: { ...base.limits, ...(overrides.limits || {}) },
     rateLimits: { ...base.rateLimits, ...(overrides.rateLimits || {}) },
     chat: { ...base.chat, ...(overrides.chat || {}) },
+    ads: { ...base.ads, ...(overrides.ads || {}) },
   };
 }

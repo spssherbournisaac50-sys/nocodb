@@ -7,6 +7,7 @@ import { formatCode, generateCode, sealKeyWithCode } from './shared/code.js';
 import { deriveTransferChat, encryptChunk, encryptJson, generateFileKey, importFileKey, toB64url } from './shared/crypto.js';
 import { chatDock } from './chat.js';
 import { installButton } from './install.js';
+import { adSlot } from './ads.js';
 import { SignalClient } from './signal.js';
 import { connectAsHost } from './transport.js';
 import {
@@ -661,6 +662,8 @@ export function renderSend(root, app) {
       if (status === 'completed') {
         deliveryBar.el.hidden = false;
         deliveryBar.done('Received');
+        const ad = adSlot(app, 'delivered');
+        if (ad) shareCard.append(ad);
       }
       shareTitle.textContent = status === 'completed' ? 'Sent' : 'Transfer ended';
       if (status !== 'completed' || !s.delivered) log(title, kind === 'ok' ? 'ok' : 'warn');
@@ -984,6 +987,7 @@ function infoSections(app) {
   return h(
     'div',
     { class: 'info' },
+    adSlot(app, 'home'),
     h(
       'section',
       { class: 'how', 'aria-labelledby': 'how-title' },

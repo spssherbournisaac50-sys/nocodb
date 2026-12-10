@@ -83,6 +83,10 @@ export async function createApp(config) {
       signupEnabled: config.accountsEnabled && config.signupEnabled,
       relayEnabled: config.relayEnabled,
       chatEnabled: config.chat.enabled,
+      ads: config.ads.enabled
+        ? { placements: config.ads.placements, height: config.ads.height, label: config.ads.label }
+        : null,
+      contactEmail: config.contactEmail || null,
       iceServers: config.iceServers,
       codeTtlMinutes: config.codeTtlMinutes,
       limits: service.limitsFor(user),
@@ -232,6 +236,38 @@ export async function createApp(config) {
     }
   }
 
+  // The ad network's code runs only here, inside an iframe the app embeds with
+  // a sandbox that gives it an opaque origin: it cannot read the page around
+  // it, the address bar (where encryption keys live), storage or cookies, and
+  // it cannot navigate or cover the page. The relaxed CSP below therefore
+  // applies to the isolated ad document only.
+  function serveAdFrame(res) {
+    if (!config.ads.enabled) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('No ads configured');
+      return;
+    }
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src * data: blob: 'unsafe-inline' 'unsafe-eval'; frame-ancestors 'self'; base-uri 'none'",
+    );
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+    res.end(`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Advertisement</title>
+<style>html,body{margin:0;padding:0;background:transparent;overflow:hidden}body{display:flex;align-items:center;justify-content:center;min-height:100vh}</style>
+</head>
+<body>
+${config.ads.html}
+</body>
+</html>`);
+  }
+
   async function handle(req, res) {
     securityHeaders(req, res);
     let url;
@@ -245,6 +281,17 @@ export async function createApp(config) {
 
     if (pathname === '/healthz') {
       sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    if (pathname === '/ads/frame' && req.method === 'GET') {
+      serveAdFrame(res);
+      return;
+    }
+
+    if (pathname === '/ads.txt' && req.method === 'GET' && config.ads.adsTxt) {
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' });
+      res.end(config.ads.adsTxt.endsWith('\n') ? config.ads.adsTxt : `${config.ads.adsTxt}\n`);
       return;
     }
 

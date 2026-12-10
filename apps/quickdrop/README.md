@@ -111,8 +111,37 @@ All settings are environment variables:
 | `CHAT_ENABLED` | `true` | Offer anonymous chat |
 | `CHAT_MAX_ROOMS` / `CHAT_MAX_MEMBERS` | `1000` / `50` | Open chat rooms per server / people per room |
 | `CHAT_EMPTY_ROOM_MINUTES` | `30` | How long an empty chat (and its encrypted history) is kept in memory |
+| `ADS_HTML` / `ADS_HTML_BASE64` | – | The ad network's banner code. Ads stay off without it |
+| `ADS_PLACEMENTS` | all four | Comma-separated subset of `home`, `chat-home`, `received`, `delivered` |
+| `ADS_HEIGHT` / `ADS_LABEL` | `280` / `Advertisement` | Slot height in pixels and the label shown above each ad |
+| `ADS_TXT` | – | Contents served at `/ads.txt` |
+| `ADS_DISABLED` | `false` | Turn ads off without removing the code |
+| `CONTACT_EMAIL` | – | Shown on the privacy page |
 | `RATE_CODE_FAILURES_PER_10MIN` | `10` | Wrong code attempts allowed per IP |
 | `RATE_CREATE_PER_HOUR` | `120` | Transfers created per IP per hour |
+
+## Advertising (optional)
+
+Switch Text can earn money from third-party ads, with no subscriptions or usage fees. An ad network sells the space to advertisers automatically, so nobody contacts you. Ads stay off until you add an ad network's code.
+
+**Built-in safeguards** (covered by automated tests):
+
+| Rule | How it's enforced |
+|---|---|
+| Ads can't read files, messages, codes or keys | Ad code runs only in an `<iframe sandbox>` without `allow-same-origin`, which gives it an opaque origin. It can't read the page, the address bar (where keys live after `#`), storage or cookies. The app pages keep a strict CSP that blocks third-party scripts. |
+| No redirects, pop-ups over the page or dialogs | The sandbox leaves out `allow-top-navigation` and `allow-modals`. Clicks may only open a new tab. |
+| Only in calm places | Fixed allow-list: `home`, `chat-home`, `received` (after a download) and `delivered` (after sending). Never inside a chat, on the accept screen or during a transfer. |
+| Clearly labelled | Each slot shows an "Advertisement" label and has a fixed height, so the layout can't jump. |
+| Off switch | Remove `ADS_HTML` or set `ADS_DISABLED=true`. |
+
+**To turn ads on:**
+1. Create a publisher account with an ad network and get its **banner ad code** (an HTML snippet).
+2. On Render, open the `switch-text` service and go to **Environment**. Add `ADS_HTML` with the snippet, plus `ADS_TXT` if the network gives you an ads.txt line. Save, and the site redeploys.
+3. In the network's dashboard, block the ad categories you don't want (for example gambling, adult or dating).
+
+**Choosing a network:** pick one whose banner code works inside an iframe. Networks that need their script on the page itself, such as Google AdSense, probably won't serve inside the sealed frame. That trade-off is deliberate: it keeps everyone's files and chats private. Payouts, minimum traffic and approval rules vary by network.
+
+The privacy page (`/privacy`) gains an advertising section automatically once ads are on.
 
 ## Install as an app
 
@@ -224,6 +253,7 @@ apps/quickdrop
 │   ├── js/send.js     send page and share panel
 │   ├── js/receive.js  receive page: code, QR scan, accept, download
 │   ├── js/chat.js     chat window, chat page, invite panel, transfer chat
+│   ├── js/ads.js      sandboxed ad slots
 │   └── js/transport.js  WebRTC data channel + relay fallback
 └── test/              unit, API and browser tests
 ```

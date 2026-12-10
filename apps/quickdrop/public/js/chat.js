@@ -9,6 +9,7 @@ import { api, explain } from './api.js';
 import { MAX_NAME, cleanName, colorFor, getMyName, initials, setMyName } from './names.js';
 import { qrSvg } from './qr.js';
 import { receiveCard } from './receive.js';
+import { adSlot } from './ads.js';
 import { generateCode, sealKeyWithCode } from './shared/code.js';
 import {
   decryptMessage,
@@ -618,6 +619,7 @@ export function renderChatHome(root, app) {
         subtitle: 'Enter the 6-digit code from the person who invited you.',
       }),
     ),
+    adSlot(app, 'chat-home'),
   );
   return {};
 }
