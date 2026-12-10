@@ -23,6 +23,10 @@ Pick files, then scan the **QR code** or type the **6-digit code** on the other 
 - **Accept step.** The receiver sees what's coming (file names, sizes, message) before anything downloads.
 - **Live progress on both screens**, with speed and time left. The sender also sees "Code entered on iPhone · Safari", "Delivered".
 - **Files and text.** Send a message, link or Wi‑Fi password, alone or along with files.
+- **Anonymous chat.**
+  - Start a group chat and invite people with a QR code, a 6-digit code or a link, or chat with the other device during a transfer.
+  - End-to-end encrypted, no account needed, random names like "Teal Otter".
+  - Nothing is stored: a chat disappears 30 minutes after everyone leaves.
 - **End-to-end encrypted.** AES-256-GCM in the browser, so the server only ever handles ciphertext.
 - Image and video previews, "Save all" as a ZIP, an in-app QR scanner, drag & drop and paste.
 - Installable as an app (PWA). Light and dark themes, responsive, accessible.
@@ -52,6 +56,18 @@ Open `http://localhost:3000` in two browser windows (or two browsers) to try a t
 | 6-digit code | The sender's browser picks the code and sends the server only `SHA-256(code)` plus the transfer key wrapped with a PBKDF2 key derived from the code. |
 | Receive | The receiver claims the code (or opens the link), decrypts the file list, taps **Accept**, and the chunks are fetched (Upload) or streamed (Live) and decrypted locally. |
 | Clean-up | One-time transfers are deleted right after delivery. Everything else is deleted when it expires. |
+
+### Anonymous chat
+
+| Piece | How it works |
+|---|---|
+| Room key | A random 256-bit AES-GCM key made in the creator's browser. The invite link is `/c/<room>#<key>`, so the key never reaches the server. |
+| 6-digit code | Same scheme as transfers: the server stores a hash and the room key wrapped with the code. Chat and transfer codes share one namespace, so the same box opens either. |
+| Messages and names | Each message, including the sender's chosen name, is encrypted with a fresh random IV. The server relays ciphertext and attaches only a random per-visit member ID and a timestamp. |
+| Chat during a transfer | Both devices derive the same room and key from the transfer key (HKDF), so there's nothing to set up, and the chat link can't be used to recover the transfer key. |
+| Storage | None on disk. The last 100 encrypted messages are kept in memory so late joiners can catch up, and are dropped 30 minutes after the room empties. |
+
+Anyone in a room can read it and could pose under any name. It's a shared-key group chat, so share invites only with people you trust.
 
 ### Security model
 
@@ -92,6 +108,9 @@ All settings are environment variables:
 | `STUN_URLS` | Google + Cloudflare STUN | Comma-separated STUN servers |
 | `TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL` | – | Optional TURN server (e.g. coturn) for strict corporate networks |
 | `ICE_SERVERS` | – | Full JSON `RTCIceServer[]` (overrides the STUN/TURN variables) |
+| `CHAT_ENABLED` | `true` | Offer anonymous chat |
+| `CHAT_MAX_ROOMS` / `CHAT_MAX_MEMBERS` | `1000` / `50` | Open chat rooms per server / people per room |
+| `CHAT_EMPTY_ROOM_MINUTES` | `30` | How long an empty chat (and its encrypted history) is kept in memory |
 | `RATE_CODE_FAILURES_PER_10MIN` | `10` | Wrong code attempts allowed per IP |
 | `RATE_CREATE_PER_HOUR` | `120` | Transfers created per IP per hour |
 
@@ -178,6 +197,7 @@ apps/quickdrop
 │   ├── app.js         HTTP routes, security headers, wiring
 │   ├── transfers.js   transfers, chunks, codes, downloads, expiry
 │   ├── signaling.js   WebSocket pairing, WebRTC signaling, encrypted relay
+│   ├── chat.js        anonymous chat rooms (in memory, ciphertext only)
 │   ├── auth.js        optional accounts (scrypt + sessions)
 │   ├── storage.js     encrypted chunk storage on disk
 │   └── db.js          SQLite schema (node:sqlite)
@@ -185,6 +205,7 @@ apps/quickdrop
 │   ├── js/shared/     crypto, codes, chunking, zip (also used by the tests)
 │   ├── js/send.js     send page and share panel
 │   ├── js/receive.js  receive page: code, QR scan, accept, download
+│   ├── js/chat.js     chat window, chat page, invite panel, transfer chat
 │   └── js/transport.js  WebRTC data channel + relay fallback
 └── test/              unit, API and browser tests
 ```

@@ -205,3 +205,29 @@ describe('keep-awake', () => {
     assert.match(logs[0], /disabled/);
   });
 });
+
+describe('chat crypto', async () => {
+  const { encryptMessage, decryptMessage, deriveTransferChat } = await import('../public/js/shared/crypto.js');
+
+  test('messages round-trip and use a fresh IV each time', async () => {
+    const key = await importFileKey(generateFileKey());
+    const message = { type: 'text', name: 'Teal Otter', text: 'héllo 👋' };
+    const a = await encryptMessage(key, message);
+    const b = await encryptMessage(key, message);
+    assert.notEqual(a, b);
+    assert.deepEqual(await decryptMessage(key, a), message);
+    const other = await importFileKey(generateFileKey());
+    await assert.rejects(decryptMessage(other, a));
+  });
+
+  test('both devices derive the same transfer chat, unrelated to the transfer key', async () => {
+    const transferKey = generateFileKey();
+    const one = await deriveTransferChat(transferKey);
+    const two = await deriveTransferChat(transferKey);
+    assert.deepEqual(one, two);
+    assert.match(one.roomId, /^[A-Za-z0-9_-]{22}$/);
+    assert.equal(one.rawKey.length, 32);
+    assert.notDeepEqual(one.rawKey, transferKey);
+    assert.notDeepEqual((await deriveTransferChat(generateFileKey())).roomId, one.roomId);
+  });
+});

@@ -73,6 +73,13 @@ export function loadConfig(overrides = {}, env = process.env) {
         maxDownloads: num(env.USER_MAX_DOWNLOADS, 100),
       },
     },
+    chat: {
+      enabled: bool(env.CHAT_ENABLED, true),
+      maxRooms: num(env.CHAT_MAX_ROOMS, 1000),
+      maxMembers: num(env.CHAT_MAX_MEMBERS, 50),
+      // Rooms (and their encrypted history) are forgotten this long after the last person leaves.
+      emptyRoomMinutes: num(env.CHAT_EMPTY_ROOM_MINUTES, 30),
+    },
     rateLimits: {
       createPerHour: num(env.RATE_CREATE_PER_HOUR, 120),
       codeFailuresPer10Min: num(env.RATE_CODE_FAILURES_PER_10MIN, 10),
@@ -86,5 +93,6 @@ export function loadConfig(overrides = {}, env = process.env) {
     ...overrides,
     limits: { ...base.limits, ...(overrides.limits || {}) },
     rateLimits: { ...base.rateLimits, ...(overrides.rateLimits || {}) },
+    chat: { ...base.chat, ...(overrides.chat || {}) },
   };
 }

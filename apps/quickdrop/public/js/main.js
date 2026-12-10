@@ -1,5 +1,6 @@
 import { renderAccount } from './account.js';
 import { api, explain } from './api.js';
+import { renderChatHome, renderChatRoom } from './chat.js';
 import { renderReceive } from './receive.js';
 import { renderSend } from './send.js';
 import { h } from './ui.js';
@@ -9,6 +10,8 @@ const ROUTES = [
   { re: /^\/receive\/?$/, view: 'receive', render: renderReceive },
   { re: /^\/r\/([A-Za-z0-9_-]{22})\/?$/, view: 'receive', render: renderReceive, params: (m) => ({ id: m[1] }) },
   { re: /^\/account\/?$/, view: 'account', render: renderAccount },
+  { re: /^\/chat\/?$/, view: 'chat', render: renderChatHome },
+  { re: /^\/c\/([A-Za-z0-9_-]{22})\/?$/, view: 'chat', render: renderChatRoom, params: (m) => ({ id: m[1] }) },
 ];
 
 const root = document.getElementById('app');
@@ -63,7 +66,7 @@ function render({ focus = false } = {}) {
   const handle = route.render(root, app, route.params ? route.params(match) : {});
   app.current = { view: route.view, handle, path: currentUrl() };
   updateNav(route.view);
-  const titles = { send: 'Send files instantly', receive: 'Receive files', account: 'Account' };
+  const titles = { send: 'Send files instantly', receive: 'Receive files', account: 'Account', chat: 'Anonymous chat' };
   document.title = `${app.config.appName} · ${titles[route.view]}`;
   if (focus) {
     window.scrollTo(0, 0);
@@ -139,6 +142,7 @@ async function boot() {
     return;
   }
   for (const el of document.querySelectorAll('[data-app-name]')) el.textContent = app.config.appName;
+  document.getElementById('nav-chat').hidden = !app.config.chatEnabled;
   render();
 }
 

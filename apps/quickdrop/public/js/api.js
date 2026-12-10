@@ -65,6 +65,8 @@ export const api = {
     throw new ApiError(res.status, body);
   },
   claim: (lookup) => request('POST', '/api/claim', { json: { lookup } }),
+  createChat: (code) => request('POST', '/api/chats', { json: { code } }),
+  newChatCode: (id, token, code) => request('POST', `/api/chats/${id}/code`, { json: { code }, headers: bearer(token) }),
   me: () => request('GET', '/api/auth/me'),
   signup: (email, password) => request('POST', '/api/auth/signup', { json: { email, password } }),
   login: (email, password) => request('POST', '/api/auth/login', { json: { email, password } }),

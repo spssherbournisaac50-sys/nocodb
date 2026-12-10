@@ -5,7 +5,7 @@ import { after, before, describe, test } from 'node:test';
 import WebSocket from 'ws';
 import { DIRECT_CHUNK_SIZE } from '../public/js/shared/chunks.js';
 import { codeLookup, generateCode, openKeyWithCode, sealKeyWithCode } from '../public/js/shared/code.js';
-import { decryptChunk, decryptJson, encryptChunk, importFileKey } from '../public/js/shared/crypto.js';
+import { decryptChunk, decryptJson, encryptChunk, generateFileKey, importFileKey } from '../public/js/shared/crypto.js';
 import { client, createTransfer, randomData, startServer, uploadAll } from './helpers.js';
 
 let srv;
@@ -519,5 +519,164 @@ describe('sender reconnects', () => {
     ws.send(JSON.stringify({ t: 'host', id: 'AAAAAAAAAAAAAAAAAAAAAA', token: 'whatever' }));
     assert.deepEqual(await reply, { t: 'error', code: 'forbidden' });
     ws.close();
+  });
+});
+
+describe('anonymous chat', () => {
+  const memberId = () => randomData(16).reduce((s, b) => s + 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'[b & 63], '').slice(0, 16);
+
+  async function chatSocket() {
+    const ws = new WebSocket(`${srv.base.replace('http', 'ws')}/ws`);
+    const queue = [];
+    const waiters = [];
+    ws.on('message', (data) => {
+      const msg = JSON.parse(data.toString());
+      const idx = waiters.findIndex((w) => w.match(msg));
+      if (idx >= 0) waiters.splice(idx, 1)[0].resolve(msg);
+      else queue.push(msg);
+    });
+    ws.next = (match) => {
+      const idx = queue.findIndex(match);
+      if (idx >= 0) return Promise.resolve(queue.splice(idx, 1)[0]);
+      return new Promise((resolve) => waiters.push({ match, resolve }));
+    };
+    ws.sendJson = (obj) => ws.send(JSON.stringify(obj));
+    await new Promise((resolve) => ws.on('open', resolve));
+    return ws;
+  }
+
+  async function createChat(ip = '10.9.0.1') {
+    const rawKey = generateFileKey();
+    const code = generateCode();
+    const res = await api('POST', '/api/chats', {
+      body: { code: await sealKeyWithCode(code, rawKey, 10_000) },
+      headers: { 'X-Forwarded-For': ip },
+    });
+    return { res, code, rawKey, key: await importFileKey(rawKey) };
+  }
+
+  test('a chat code opens the chat, with the key only the browser can unwrap', async () => {
+    const chat = await createChat();
+    assert.equal(chat.res.status, 201);
+    const claim = await api('POST', '/api/claim', {
+      body: { lookup: await codeLookup(chat.code) },
+      headers: { 'X-Forwarded-For': '10.9.0.2' },
+    });
+    assert.equal(claim.status, 200);
+    assert.equal(claim.body.kind, 'chat');
+    assert.equal(claim.body.id, chat.res.body.id);
+    assert.deepEqual(await openKeyWithCode(chat.code, claim.body), chat.rawKey);
+    // Group invite: the code keeps working for more people.
+    const again = await api('POST', '/api/claim', {
+      body: { lookup: await codeLookup(chat.code) },
+      headers: { 'X-Forwarded-For': '10.9.0.3' },
+    });
+    assert.equal(again.status, 200);
+  });
+
+  test('chats and transfers never share a code', async () => {
+    const chat = await createChat();
+    const clash = await api('POST', '/api/transfers', {
+      body: {
+        mode: 'upload',
+        manifest: 'AAAA',
+        chunkSize: 1048576,
+        chunkCount: 0,
+        totalSize: 0,
+        code: await sealKeyWithCode(chat.code, generateFileKey(), 10_000),
+      },
+    });
+    assert.equal(clash.status, 409);
+    const transfer = await createTransfer(api, { files: [{ name: 'x', data: randomData(10) }] });
+    const chatClash = await api('POST', '/api/chats', {
+      body: { code: await sealKeyWithCode(transfer.code, generateFileKey(), 10_000) },
+    });
+    assert.equal(chatClash.status, 409);
+  });
+
+  test('only the creator can issue a new code', async () => {
+    const chat = await createChat();
+    const id = chat.res.body.id;
+    const sealed = await sealKeyWithCode(generateCode(), chat.rawKey, 10_000);
+    const denied = await api('POST', `/api/chats/${id}/code`, { body: { code: sealed }, headers: { Authorization: 'Bearer nope' } });
+    assert.equal(denied.status, 403);
+    const ok = await api('POST', `/api/chats/${id}/code`, {
+      body: { code: sealed },
+      headers: { Authorization: `Bearer ${chat.res.body.ownerToken}` },
+    });
+    assert.equal(ok.status, 200);
+  });
+
+  test('relays encrypted messages, presence and history; the server only sees ciphertext', async () => {
+    const { encryptMessage, decryptMessage } = await import('../public/js/shared/crypto.js');
+    const chat = await createChat();
+    const room = chat.res.body.id;
+    const alice = await chatSocket();
+    const aliceId = memberId();
+    alice.sendJson({ t: 'chat-join', room, member: aliceId });
+    const joined = await alice.next((m) => m.t === 'chat-joined');
+    assert.deepEqual(joined.members, [aliceId]);
+
+    const secret = 'meet at the blue door';
+    const data = await encryptMessage(chat.key, { type: 'text', name: 'Alice', text: secret });
+    assert.equal(data.includes(secret), false);
+    alice.sendJson({ t: 'chat-send', room, id: 'AAAAAAAAAAAAAAAA', data });
+    const echo = await alice.next((m) => m.t === 'chat-msg');
+    assert.equal(echo.from, aliceId);
+    assert.ok(echo.ts > 0);
+
+    // A later joiner gets the encrypted history and can decrypt it with the key.
+    const bob = await chatSocket();
+    const bobId = memberId();
+    bob.sendJson({ t: 'chat-join', room, member: bobId });
+    const bobJoined = await bob.next((m) => m.t === 'chat-joined');
+    assert.equal(bobJoined.history.length, 1);
+    assert.equal((await decryptMessage(chat.key, bobJoined.history[0].data)).text, secret);
+    const presence = await alice.next((m) => m.t === 'chat-presence');
+    assert.deepEqual([presence.member, presence.event, presence.count], [bobId, 'join', 2]);
+
+    bob.sendJson({ t: 'chat-signal', room, data: await encryptMessage(chat.key, { type: 'typing' }) });
+    assert.equal((await alice.next((m) => m.t === 'chat-signal')).from, bobId);
+
+    // Members can't post into rooms they haven't joined, or pretend to be someone else.
+    const eve = await chatSocket();
+    eve.sendJson({ t: 'chat-send', room, id: 'BBBBBBBBBBBBBBBB', data });
+    assert.equal((await eve.next((m) => m.t === 'chat-error')).code, 'not_joined');
+
+    bob.close();
+    assert.equal((await alice.next((m) => m.t === 'chat-presence')).event, 'leave');
+    alice.close();
+    eve.close();
+  });
+
+  test('rejects oversized messages and floods', async () => {
+    const chat = await createChat();
+    const room = chat.res.body.id;
+    const ws = await chatSocket();
+    ws.sendJson({ t: 'chat-join', room, member: memberId() });
+    await ws.next((m) => m.t === 'chat-joined');
+    ws.sendJson({ t: 'chat-send', room, id: 'CCCCCCCCCCCCCCCC', data: 'A'.repeat(17 * 1024) });
+    assert.equal((await ws.next((m) => m.t === 'chat-error')).code, 'too_large');
+    for (let i = 0; i < 45; i++) ws.sendJson({ t: 'chat-send', room, id: `D${String(i).padStart(15, '0')}`, data: 'AAAA' });
+    assert.equal((await ws.next((m) => m.t === 'chat-error' && m.code === 'rate_limited')).code, 'rate_limited');
+    ws.close();
+  });
+
+  test('empty rooms and their codes are forgotten', async () => {
+    const chat = await createChat();
+    const room = chat.res.body.id;
+    const ws = await chatSocket();
+    ws.sendJson({ t: 'chat-join', room, member: memberId() });
+    await ws.next((m) => m.t === 'chat-joined');
+    ws.close();
+    await new Promise((r) => setTimeout(r, 100));
+    srv.app.chat.rooms.get(room).emptySince = 1;
+    srv.app.chat.sweep();
+    assert.equal(srv.app.chat.rooms.has(room), false);
+    const claim = await api('POST', '/api/claim', {
+      body: { lookup: await codeLookup(chat.code) },
+      headers: { 'X-Forwarded-For': '10.9.0.9' },
+    });
+    assert.equal(claim.status, 404);
   });
 });

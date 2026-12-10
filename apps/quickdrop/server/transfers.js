@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import { codeTaken, validateCodePayload } from './codes.js';
 import { HttpError, hashToken, randomToken, safeEqualHex } from './http.js';
 
 const B64URL = /^[A-Za-z0-9_-]+$/;
@@ -27,6 +28,7 @@ export class TransferService {
     this.downloads = new Map(); // token -> { id, lastSeen, done, device, maxChunk, lastProgress }
     this.inflight = new Set();
     this.hub = null;
+    this.codeTakenElsewhere = null;
     this.startedAt = Date.now();
 
     const codeFields = 'code_lookup = NULL, code_salt = NULL, code_wrapped = NULL, code_iterations = NULL, code_expires_at = NULL';
@@ -36,6 +38,9 @@ export class TransferService {
          code_lookup, code_salt, code_wrapped, code_iterations, code_expires_at, created_at, expires_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
       get: db.prepare('SELECT * FROM transfers WHERE id = ?'),
+      activeCode: db.prepare(
+        "SELECT 1 AS hit FROM transfers WHERE code_lookup = ? AND status = 'active' AND code_expires_at > ?",
+      ),
       byCode: db.prepare(
         "SELECT * FROM transfers WHERE code_lookup = ? AND status = 'active' AND code_expires_at > ?",
       ),
@@ -97,18 +102,15 @@ export class TransferService {
   }
 
   #validateCode(code, required) {
-    if (code == null) {
-      if (required) throw new HttpError(400, 'invalid_code', 'A code is required');
-      return null;
-    }
-    const { lookup, salt, wrapped, iterations } = code;
-    const ok =
-      typeof lookup === 'string' && lookup.length === 43 && B64URL.test(lookup) &&
-      typeof salt === 'string' && salt.length === 22 && B64URL.test(salt) &&
-      typeof wrapped === 'string' && wrapped.length === 80 && B64URL.test(wrapped) &&
-      Number.isSafeInteger(iterations) && iterations >= 10_000 && iterations <= 2_000_000;
-    if (!ok) throw new HttpError(400, 'invalid_code', 'Malformed code data');
-    return { lookup, salt, wrapped, iterations };
+    const valid = validateCodePayload(code, required);
+    // Chat rooms share the code namespace (see chat.js).
+    if (valid && this.codeTakenElsewhere?.(valid.lookup)) throw codeTaken();
+    return valid;
+  }
+
+  // True while an active transfer uses this code (checked by chat rooms).
+  hasActiveCode(lookup) {
+    return Boolean(this.q.activeCode.get(lookup, Date.now()));
   }
 
   #clearExpiredCodes(now) {
@@ -378,6 +380,7 @@ export class TransferService {
     if (usedUp) this.q.clearCode.run(row.id);
     this.notify(row.id, { kind: 'code-used', device, codeActive: !usedUp });
     return {
+      kind: 'transfer',
       id: row.id,
       mode: row.mode,
       salt: row.code_salt,

@@ -24,7 +24,14 @@ const VENDOR = {
 };
 
 // Client-side routes that render the single-page app.
-const APP_ROUTES = [/^\/$/, /^\/receive\/?$/, /^\/account\/?$/, /^\/r\/[A-Za-z0-9_-]{22}\/?$/];
+const APP_ROUTES = [
+  /^\/$/,
+  /^\/receive\/?$/,
+  /^\/account\/?$/,
+  /^\/chat\/?$/,
+  /^\/r\/[A-Za-z0-9_-]{22}\/?$/,
+  /^\/c\/[A-Za-z0-9_-]{22}\/?$/,
+];
 
 export function createStaticHandler(publicDir, appName) {
   const root = path.resolve(publicDir);

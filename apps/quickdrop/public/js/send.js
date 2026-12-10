@@ -4,7 +4,8 @@ import { qrSvg } from './qr.js';
 import { receiveCard } from './receive.js';
 import { DIRECT_CHUNK_SIZE, MAX_FILES, UPLOAD_CHUNK_SIZE, locateChunk, planChunks } from './shared/chunks.js';
 import { formatCode, generateCode, sealKeyWithCode } from './shared/code.js';
-import { encryptChunk, encryptJson, generateFileKey, importFileKey, toB64url } from './shared/crypto.js';
+import { deriveTransferChat, encryptChunk, encryptJson, generateFileKey, importFileKey, toB64url } from './shared/crypto.js';
+import { chatDock } from './chat.js';
 import { SignalClient } from './signal.js';
 import { connectAsHost } from './transport.js';
 import {
@@ -913,10 +914,25 @@ export function renderSend(root, app) {
 
     setStatus('wait', 'Waiting for the other device…', '');
     log(s.mode === 'direct' ? 'Live transfer ready' : 'Transfer created');
+    // Chat with whoever receives this, derived from the transfer key.
+    if (app.config.chatEnabled) {
+      deriveTransferChat(s.rawKey).then(({ roomId, rawKey }) => {
+        if (s.torndown) return;
+        s.dock = chatDock({
+          roomId,
+          rawKey,
+          title: 'Chat with the receiver',
+          aloneText: 'The person you’re sending to can chat with you here once they open the link or enter the code.',
+        });
+        root.append(s.dock.el);
+      });
+    }
     connect();
     if (s.mode === 'upload') upload();
     cleanups.push(() => {
       clearInterval(ticker);
+      s.torndown = true;
+      s.dock?.destroy();
       s.ended = true;
       s.abort.abort();
       s.peerAbort?.abort();
@@ -996,6 +1012,9 @@ function infoSections(app) {
           ? feature('zap', 'Live or upload', 'Live goes straight from device to device with no size limit. Upload lets them grab it later.')
           : feature('zap', 'Direct & unlimited', 'Files go straight from device to device, with no size limit and nothing stored on a server.'),
         feature('globe', 'Any device, anywhere', 'Phone, tablet or computer, on any network around the world. Just a browser.'),
+        app.config.chatEnabled
+          ? feature('chat', 'Anonymous chat', 'Chat with whoever you send to, or start a private group chat. End-to-end encrypted, no account.')
+          : null,
       ),
     ),
     h(
@@ -1024,6 +1043,12 @@ function infoSections(app) {
         'How does the 6-digit code work?',
         `The code is valid for ${app.config.codeTtlMinutes} minutes and works only once for one-time transfers. Wrong guesses are rate-limited. Need more time? Tap “New code”.`,
       ),
+      app.config.chatEnabled
+        ? faq(
+          'Can I chat with the other person?',
+          'Yes. Tap Chat on the transfer screen to message the other device, or open Chat to start a group chat with a QR code or 6-digit code. Messages are end-to-end encrypted and disappear when everyone leaves.',
+        )
+        : null,
       faq(
         'Do both devices need to be online?',
         uploads

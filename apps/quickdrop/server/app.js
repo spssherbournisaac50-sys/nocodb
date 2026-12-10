@@ -3,6 +3,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AuthService, SESSION_COOKIE } from './auth.js';
+import { ChatHub } from './chat.js';
 import { openDb } from './db.js';
 import {
   HttpError,
@@ -45,6 +46,9 @@ export async function createApp(config) {
 
   const hub = new SignalingHub({ service, config, limiter: limits.sockets, trustProxyIp: ipOf });
   service.hub = hub;
+  const chat = new ChatHub({ config, transfers: service });
+  hub.chat = chat;
+  service.codeTakenElsewhere = (lookup) => chat.hasActiveCode(lookup);
 
   const handleStatic = createStaticHandler(PUBLIC_DIR, config.appName);
 
@@ -78,6 +82,7 @@ export async function createApp(config) {
       accountsEnabled: config.accountsEnabled,
       signupEnabled: config.accountsEnabled && config.signupEnabled,
       relayEnabled: config.relayEnabled,
+      chatEnabled: config.chat.enabled,
       iceServers: config.iceServers,
       codeTtlMinutes: config.codeTtlMinutes,
       limits: service.limitsFor(user),
@@ -146,12 +151,23 @@ export async function createApp(config) {
         });
       }
       const body = await readJson(req);
-      const result = service.claim(body.lookup, ctx.device);
+      const result = service.claim(body.lookup, ctx.device) ?? chat.claim(body.lookup);
       if (!result) {
         limits.codeFailures.take(ctx.ip);
         throw new HttpError(404, 'invalid_code', 'That code doesn’t match an active transfer. Check the digits and try again.');
       }
       sendJson(res, 200, result);
+    }],
+
+    ['POST', /^\/api\/chats$/, async (req, res, m, ctx) => {
+      rateLimit(limits.create, ctx.ip);
+      const body = await readJson(req);
+      sendJson(res, 201, chat.create(body));
+    }],
+
+    ['POST', new RegExp(`^/api/chats/${ID}/code$`), async (req, res, m) => {
+      const body = await readJson(req);
+      sendJson(res, 200, chat.newCode(m[1], bearerToken(req), body.code));
     }],
 
     ['POST', /^\/api\/auth\/signup$/, async (req, res, m, ctx) => {
@@ -306,6 +322,7 @@ export async function createApp(config) {
   const sweeper = setInterval(() => {
     try {
       service.sweep();
+      chat.sweep();
       auth.sweep();
       for (const limiter of Object.values(limits)) limiter.sweep();
     } catch (err) {
@@ -318,6 +335,7 @@ export async function createApp(config) {
     server,
     service,
     hub,
+    chat,
     db,
     listen(port = config.port, host = config.host) {
       return new Promise((resolve) => server.listen(port, host, () => resolve(server.address())));

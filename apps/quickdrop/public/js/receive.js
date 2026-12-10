@@ -1,8 +1,9 @@
 import { api, explain, withRetry } from './api.js';
+import { chatDock } from './chat.js';
 import { scanQr } from './qr.js';
 import { locateChunk } from './shared/chunks.js';
 import { codeLookup, normalizeCode, openKeyWithCode } from './shared/code.js';
-import { decryptChunk, decryptJson, fromB64url, importFileKey, toB64url } from './shared/crypto.js';
+import { decryptChunk, decryptJson, deriveTransferChat, fromB64url, importFileKey, toB64url } from './shared/crypto.js';
 import { buildZip, canZip, crc32Blob, safeName } from './shared/zip.js';
 import { SignalClient } from './signal.js';
 import { connectAsPeer, hasWebRtc } from './transport.js';
@@ -74,7 +75,7 @@ export function handleScanned(text, app, onCode) {
   }
   try {
     const url = new URL(text);
-    if (/^\/r\/[A-Za-z0-9_-]{22}\/?$/.test(url.pathname) && url.hash.length > 1) {
+    if (/^\/[rc]\/[A-Za-z0-9_-]{22}\/?$/.test(url.pathname) && url.hash.length > 1) {
       if (url.origin === location.origin) app.navigate(url.pathname + url.hash);
       else location.href = url.href;
       return;
@@ -85,7 +86,17 @@ export function handleScanned(text, app, onCode) {
   toast(`That QR code isn’t a ${app.config.appName} transfer`, 'error');
 }
 
-export function receiveCard(app, { compact = false, onCode, error, prefill } = {}) {
+export function receiveCard(
+  app,
+  {
+    compact = false,
+    onCode,
+    error,
+    prefill,
+    title = 'Receive',
+    subtitle = 'Enter the 6-digit code shown on the other device.',
+  } = {},
+) {
   const submitCode = onCode || goToCode(app);
   const input = h('input', {
     class: 'code-input',
@@ -155,10 +166,10 @@ export function receiveCard(app, { compact = false, onCode, error, prefill } = {
     h(
       'div',
       { class: 'card-head' },
-      h('h2', { id: compact ? 'receive-title-c' : 'receive-title' }, 'Receive'),
+      h('h2', { id: compact ? 'receive-title-c' : 'receive-title' }, title),
       h('span', { class: 'chip' }, 'Code or QR'),
     ),
-    h('p', { class: 'muted' }, 'Enter the 6-digit code shown on the sending device.'),
+    h('p', { class: 'muted' }, subtitle),
     form,
     errorEl,
     h('div', { class: 'divider' }, h('span', null, 'or')),
@@ -232,6 +243,10 @@ export function renderReceive(root, app, params) {
     try {
       const claim = await api.claim(await codeLookup(code));
       const rawKey = await openKeyWithCode(code, claim);
+      if (claim.kind === 'chat') {
+        app.navigate(`/c/${claim.id}#${toB64url(rawKey)}`, { replace: true });
+        return;
+      }
       // The page now behaves like the QR link: refresh and bookmarks keep working.
       app.replaceUrl(`/r/${claim.id}${location.search}#${toB64url(rawKey)}`);
       await loadOffer(claim.id, rawKey);
@@ -272,6 +287,7 @@ export function renderReceive(root, app, params) {
         return;
       }
       showOffer({ id, info, key, manifest, received: 0, bytes: 0, token: null });
+      openChat(rawKey);
     } catch (err) {
       if (err.status === 410) showEnded(err.body?.status);
       else if (err.status === 404) showMessage('error', 'Transfer not found', 'Check that you have the full link, or enter the 6-digit code.', [enterButton()]);
@@ -533,7 +549,9 @@ export function renderReceive(root, app, params) {
       if (file.size <= PREVIEW_MAX_BYTES && /^image\/(png|jpe?g|gif|webp|avif|bmp)$/.test(file.type)) {
         const url = URL.createObjectURL(file.blob);
         objectUrls.push(url);
-        preview = h('div', { class: 'preview' }, h('img', { src: url, alt: file.name, loading: 'lazy' }));
+        const img = h('img', { src: url, alt: '', loading: 'lazy' });
+        preview = h('div', { class: 'preview' }, img);
+        img.addEventListener('error', () => preview.replaceChildren(icon(fileIcon(file.type, file.name))), { once: true });
       } else if (file.size <= PREVIEW_MAX_BYTES && /^video\/(mp4|webm|quicktime)$/.test(file.type)) {
         const url = URL.createObjectURL(file.blob);
         objectUrls.push(url);
@@ -607,6 +625,21 @@ export function renderReceive(root, app, params) {
     if (files.length === 1) saveBlob(files[0].blob, files[0].name);
   }
 
+  // The chat that comes with this transfer, shared with the sender's page.
+  let dock = null;
+  async function openChat(rawKey) {
+    if (dock || disposed || !app.config.chatEnabled) return;
+    const { roomId, rawKey: chatKey } = await deriveTransferChat(rawKey);
+    if (disposed || dock) return;
+    dock = chatDock({
+      roomId,
+      rawKey: chatKey,
+      title: 'Chat with the sender',
+      aloneText: 'The sender isn’t in the chat right now. Messages you send will wait here while the transfer is open.',
+    });
+    root.append(dock.el);
+  }
+
   if (params.id) openLink(params.id, location.hash.slice(1));
   else if (app.pendingCode) {
     const code = app.pendingCode;
@@ -620,6 +653,7 @@ export function renderReceive(root, app, params) {
     },
     teardown() {
       disposed = true;
+      dock?.destroy();
       active?.abort.abort();
       setTimeout(() => objectUrls.forEach((u) => URL.revokeObjectURL(u)), 1000);
     },

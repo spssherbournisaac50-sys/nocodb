@@ -197,3 +197,74 @@ describe('free-hosting profile in the browser', () => {
     await page.context().close();
   });
 });
+
+describe('anonymous chat in the browser', () => {
+  let chatSrv;
+  before(async () => {
+    chatSrv = await startServer({ iceServers: [] });
+  });
+  after(() => chatSrv?.stop());
+
+  test('start a chat, join with the 6-digit code on a phone, message both ways', async () => {
+    const host = await device({ viewport: { width: 1280, height: 860 } });
+    const phone = await device({ ...devices['iPhone 13'] });
+    await host.goto(`${chatSrv.base}/chat`);
+    await host.click('[data-testid=start-chat]');
+    await host.waitForSelector('[data-testid=chat-code]');
+    const code = (await host.textContent('[data-testid=chat-code]')).replace(/\D/g, '');
+    assert.match(code, /^\d{6}$/);
+
+    // The same code box used for receiving files also opens chats.
+    await phone.goto(`${chatSrv.base}/`);
+    await phone.fill('[data-testid=code-input]', code);
+    await phone.waitForSelector('[data-testid=chat-input]:not([disabled])');
+    assert.match(new URL(phone.url()).pathname, /^\/c\/[\w-]{22}$/);
+    await host.waitForSelector('.chat-system:has-text("joined")');
+
+    await phone.fill('[data-testid=chat-input]', 'Hi from the phone 👋');
+    await phone.keyboard.press('Enter');
+    await host.waitForSelector('.chat-msg.theirs:has-text("Hi from the phone")');
+    await host.fill('[data-testid=chat-input]', 'Hello!\nSecond line');
+    await host.click('.chat-send');
+    await phone.waitForSelector('.chat-msg.theirs:has-text("Second line")');
+    await phone.waitForSelector('.chat-msg.mine:not(.pending)');
+
+    // A third person joining via the link sees the earlier messages.
+    const late = await device();
+    await late.goto(await host.inputValue('.invite-card .link-input'));
+    await late.waitForSelector('.chat-msg:has-text("Hi from the phone")');
+    assert.match(await host.textContent('.chat-count'), /3 people/);
+
+    for (const page of [host, phone, late]) assert.deepEqual(page.errors, []);
+    for (const page of [host, phone, late]) await page.context().close();
+  });
+
+  test('sender and receiver can chat during a transfer', async () => {
+    const sender = await device();
+    const receiver = await device();
+    await sender.goto(`${chatSrv.base}/`);
+    await sender.setInputFiles('.send-card input[type=file]', [file('photo.jpg', 2000, 'image/jpeg')]);
+    await sender.click('.send-card .btn-primary');
+    await sender.waitForSelector('[data-testid=share-link]');
+    const link = await sender.inputValue('[data-testid=share-link]');
+    await sender.waitForSelector('[data-testid=chat-fab]');
+
+    await receiver.goto(link);
+    await receiver.waitForSelector('[data-testid=accept]');
+    await receiver.click('[data-testid=chat-fab]');
+    await receiver.fill('[data-testid=chat-input]', 'Is this the right file?');
+    await receiver.keyboard.press('Enter');
+
+    // Unread badge on the sender's chat button, then the message itself.
+    await sender.waitForSelector('.chat-fab-badge:has-text("1")');
+    await sender.click('[data-testid=chat-fab]');
+    await sender.waitForSelector('.chat-msg.theirs:has-text("right file")');
+    await sender.fill('[data-testid=chat-input]', 'Yes');
+    await sender.keyboard.press('Enter');
+    await receiver.waitForSelector('.chat-msg.theirs:has-text("Yes")');
+
+    for (const page of [sender, receiver]) assert.deepEqual(page.errors, []);
+    await sender.context().close();
+    await receiver.context().close();
+  });
+});

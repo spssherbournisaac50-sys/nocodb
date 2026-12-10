@@ -99,6 +99,11 @@ export class SignalingHub {
         return undefined;
       case 'complete':
         return this.#complete(ws);
+      case 'chat-join':
+      case 'chat-send':
+      case 'chat-signal':
+      case 'chat-leave':
+        return this.chat?.handle(ws, msg);
       case 'ping':
         return send(ws, { t: 'pong' });
       default:
@@ -199,6 +204,7 @@ export class SignalingHub {
   }
 
   #onClose(ws) {
+    this.chat?.onClose(ws);
     const id = ws.room;
     const room = id ? this.rooms.get(id) : null;
     if (!room) return;

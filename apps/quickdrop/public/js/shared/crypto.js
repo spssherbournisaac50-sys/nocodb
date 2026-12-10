@@ -80,6 +80,43 @@ export async function encryptJson(key, value) {
   return toB64url(new Uint8Array(sealed));
 }
 
+// Chat messages: many senders share one room key, so each message gets a fresh
+// random IV (stored in front of the ciphertext) instead of an index-based one.
+export async function encryptMessage(key, value) {
+  const iv = randomBytes(12);
+  const plain = new TextEncoder().encode(JSON.stringify(value));
+  const sealed = new Uint8Array(await subtle.encrypt({ name: 'AES-GCM', iv }, key, plain));
+  const out = new Uint8Array(iv.length + sealed.length);
+  out.set(iv, 0);
+  out.set(sealed, iv.length);
+  return toB64url(out);
+}
+
+export async function decryptMessage(key, b64) {
+  const bytes = fromB64url(b64);
+  const plain = await subtle.decrypt({ name: 'AES-GCM', iv: bytes.subarray(0, 12) }, key, bytes.subarray(12));
+  return JSON.parse(new TextDecoder().decode(plain));
+}
+
+// The chat that comes with a transfer: both devices already share the transfer
+// key, so they derive the same room id and chat key from it. Neither reveals the
+// transfer key (HKDF is one-way).
+export async function deriveTransferChat(rawTransferKey) {
+  const base = await subtle.importKey('raw', rawTransferKey, 'HKDF', false, ['deriveBits']);
+  const derive = async (info, bytes) =>
+    new Uint8Array(
+      await subtle.deriveBits(
+        { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: new TextEncoder().encode(info) },
+        base,
+        bytes * 8,
+      ),
+    );
+  return {
+    roomId: toB64url(await derive('quickdrop/transfer-chat/room/v1', 16)),
+    rawKey: await derive('quickdrop/transfer-chat/key/v1', 32),
+  };
+}
+
 export async function decryptJson(key, b64) {
   const plain = await subtle.decrypt({ name: 'AES-GCM', iv: MANIFEST_IV }, key, fromB64url(b64));
   return JSON.parse(new TextDecoder().decode(plain));
