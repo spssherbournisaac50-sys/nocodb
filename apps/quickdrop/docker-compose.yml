@@ -10,7 +10,7 @@ services:
     restart: unless-stopped
     environment:
       TRUST_PROXY: "true"
-      # APP_NAME: "QuickDrop"
+      # APP_NAME: "Switch Text"
       # TURN_URLS: "turn:turn.example.com:3478"
       # TURN_USERNAME: "user"
       # TURN_CREDENTIAL: "secret"

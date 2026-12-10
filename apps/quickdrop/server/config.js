@@ -39,7 +39,7 @@ function iceServers(env) {
 
 export function loadConfig(overrides = {}, env = process.env) {
   const base = {
-    appName: env.APP_NAME || 'QuickDrop',
+    appName: env.APP_NAME || 'Switch Text',
     port: num(env.PORT, 3000),
     host: env.HOST || '0.0.0.0',
     dataDir: path.resolve(env.DATA_DIR || './data'),

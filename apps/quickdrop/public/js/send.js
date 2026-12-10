@@ -6,6 +6,7 @@ import { DIRECT_CHUNK_SIZE, MAX_FILES, UPLOAD_CHUNK_SIZE, locateChunk, planChunk
 import { formatCode, generateCode, sealKeyWithCode } from './shared/code.js';
 import { deriveTransferChat, encryptChunk, encryptJson, generateFileKey, importFileKey, toB64url } from './shared/crypto.js';
 import { chatDock } from './chat.js';
+import { installButton } from './install.js';
 import { SignalClient } from './signal.js';
 import { connectAsHost } from './transport.js';
 import {
@@ -377,8 +378,9 @@ export function renderSend(root, app) {
     h(
       'p',
       { class: 'lede' },
-      'No sign-up, no app. Pick files or type a message, then scan the QR code or enter the 6-digit code on the other device.',
+      'No sign-up needed. Pick files or type a message, then scan the QR code or enter the 6-digit code on the other device.',
     ),
+    h('div', { class: 'hero-install' }, installButton('btn btn-secondary btn-sm')),
   );
   const workArea = h('div', { class: 'work-area' }, composeCard, receiveCard(app, { compact: true }));
   const info = infoSections(app);
@@ -996,7 +998,7 @@ function infoSections(app) {
     ),
     h(
       'section',
-      { class: 'features', 'aria-label': 'Why QuickDrop' },
+      { class: 'features', 'aria-label': `Why ${app.config.appName}` },
       h(
         'ul',
         { class: 'feature-grid' },

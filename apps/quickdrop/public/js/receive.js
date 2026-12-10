@@ -587,7 +587,7 @@ export function renderReceive(root, app, params) {
               try {
                 const entries = [];
                 for (const f of files) entries.push({ ...f, crc: await crc32Blob(f.blob) });
-                saveBlob(new Blob(buildZip(entries), { type: 'application/zip' }), `${app.config.appName.toLowerCase()}-files.zip`);
+                saveBlob(new Blob(buildZip(entries), { type: 'application/zip' }), `${app.config.appName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'files'}-files.zip`);
               } catch (err) {
                 toast(explain(err), 'error');
               } finally {

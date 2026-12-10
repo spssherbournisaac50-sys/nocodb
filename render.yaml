@@ -1,4 +1,4 @@
-# Render Blueprint: deploys QuickDrop (apps/quickdrop) on Render's free plan.
+# Render Blueprint: deploys Switch Text (apps/quickdrop) on Render's free plan.
 # Guide: apps/quickdrop/README.md → "Deploy for free on Render".
 #
 # Free web services sleep when idle and have no persistent disk, so this
@@ -6,7 +6,7 @@
 # turns off stored uploads and accounts. Text messages still work.
 services:
   - type: web
-    name: quickdrop
+    name: switch-text
     runtime: node
     plan: free
     rootDir: apps/quickdrop

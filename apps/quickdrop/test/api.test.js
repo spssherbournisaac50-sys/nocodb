@@ -452,7 +452,7 @@ describe('web app', () => {
     const res = await fetch(`${srv.base}/`);
     assert.equal(res.status, 200);
     const html = await res.text();
-    assert.match(html, /QuickDrop/);
+    assert.match(html, /Switch Text/);
     assert.match(res.headers.get('content-security-policy'), /script-src 'self'/);
     assert.equal(res.headers.get('referrer-policy'), 'no-referrer');
     for (const route of ['/receive', '/account', '/r/AAAAAAAAAAAAAAAAAAAAAA']) {

@@ -1,6 +1,7 @@
 import { renderAccount } from './account.js';
 import { api, explain } from './api.js';
 import { renderChatHome, renderChatRoom } from './chat.js';
+import { initInstall, installButton } from './install.js';
 import { renderReceive } from './receive.js';
 import { renderSend } from './send.js';
 import { h } from './ui.js';
@@ -143,6 +144,8 @@ async function boot() {
   }
   for (const el of document.querySelectorAll('[data-app-name]')) el.textContent = app.config.appName;
   document.getElementById('nav-chat').hidden = !app.config.chatEnabled;
+  initInstall(app.config.appName);
+  document.getElementById('footer-install')?.append(installButton('btn btn-ghost btn-sm'));
   render();
 }
 

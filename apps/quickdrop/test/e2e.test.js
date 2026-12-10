@@ -59,7 +59,7 @@ async function saved(download) {
   return fs.readFile(await download.path());
 }
 
-describe('QuickDrop in the browser', () => {
+describe('Switch Text in the browser', () => {
   test('upload mode: send files + text, receive with the 6-digit code on a phone', async () => {
     const sender = await device({ viewport: { width: 1280, height: 900 } });
     const phone = await device({ ...devices['iPhone 13'] });

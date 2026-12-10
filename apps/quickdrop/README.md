@@ -1,4 +1,4 @@
-# QuickDrop
+# Switch Text
 
 **Free, instant file and text transfer between any two devices.** No sign-up, no app, no email or phone number.
 Pick files, then scan the **QR code** or type the **6-digit code** on the other device.
@@ -94,7 +94,7 @@ All settings are environment variables:
 |---|---|---|
 | `PORT` / `HOST` | `3000` / `0.0.0.0` | Where to listen |
 | `DATA_DIR` | `./data` | SQLite database and encrypted chunks |
-| `APP_NAME` | `QuickDrop` | Brand name shown in the UI |
+| `APP_NAME` | `Switch Text` | Brand name shown in the UI |
 | `TRUST_PROXY` | `false` | Set `true` behind a reverse proxy, so the real client IP and HTTPS are detected |
 | `ANON_MAX_GB` / `USER_MAX_GB` | `4` / `16` | Upload-mode size limit without / with an account. `0` turns off stored uploads, so files always go Live |
 | `ACCOUNTS_ENABLED` | `true` | Offer optional accounts. Turn off on hosts without a persistent disk |
@@ -114,20 +114,38 @@ All settings are environment variables:
 | `RATE_CODE_FAILURES_PER_10MIN` | `10` | Wrong code attempts allowed per IP |
 | `RATE_CREATE_PER_HOUR` | `120` | Transfers created per IP per hour |
 
+## Install as an app
+
+Switch Text is an installable web app (PWA). It gets a home-screen icon, opens full screen and has an offline page, with no app store needed:
+
+- **Android (Chrome, Samsung Internet, Edge):** tap **Install app** on the home page, or **⋮ → Install app**.
+- **iPhone / iPad:** open the site in Safari, tap **Share → Add to Home Screen**. The **Install app** button shows these steps.
+- **Computers (Chrome, Edge):** click the install icon in the address bar, or the **Install app** button.
+
+### App stores
+
+Publishing in the stores isn't free:
+
+| Store | Cost | Notes |
+|---|---|---|
+| Google Play | $25 once | The PWA can be wrapped as an Android app (Trusted Web Activity) with [PWABuilder](https://www.pwabuilder.com) or Bubblewrap. |
+| Apple App Store | $99 a year | Needs a native wrapper and review. Apple often rejects apps that are mainly a website (guideline 4.2). |
+| Samsung Galaxy Store and other Android stores | free account | Accept the same Android package as Google Play. |
+
 ## Deploy for free on Render
 
-[Render](https://render.com) runs QuickDrop for free, with HTTPS and an `onrender.com` address included.
+[Render](https://render.com) runs Switch Text for free, with HTTPS and an `onrender.com` address included.
 The repository root contains a ready-made [`render.yaml`](../../render.yaml).
 
 1. Sign up at **render.com** with your GitHub account. No credit card is needed.
-2. In the dashboard, choose **New → Blueprint**, connect this repository, and pick the branch that contains QuickDrop.
+2. In the dashboard, choose **New → Blueprint**, connect this repository, and pick the branch that contains Switch Text.
 3. Click **Apply**. After the first build (a few minutes) your site is live at `https://quickdrop-….onrender.com`.
 
 If the Blueprint option isn't offered, create the service by hand under **New → Web Service**:
 
 | Field | Value |
 |---|---|
-| Branch | the branch with QuickDrop |
+| Branch | the branch with Switch Text |
 | Root Directory | `apps/quickdrop` |
 | Language | Node |
 | Build Command | `npm ci --omit=dev --ignore-scripts` |
@@ -136,7 +154,7 @@ If the Blueprint option isn't offered, create the service by hand under **New �
 | Environment | `NODE_VERSION=22`, `TRUST_PROXY=true`, `ANON_MAX_GB=0`, `USER_MAX_GB=0`, `ACCOUNTS_ENABLED=false` |
 | Health Check Path (Advanced) | `/healthz` |
 
-**What the free plan means for QuickDrop:**
+**What the free plan means for Switch Text:**
 
 - **Files go Live** (device to device). There's no size limit, and file data uses none of Render's bandwidth unless the encrypted relay fallback is needed. Text messages still work.
 - **Stored uploads and accounts are off** (`ANON_MAX_GB=0`, `ACCOUNTS_ENABLED=false`). Free services have no persistent disk and are wiped whenever they sleep or restart.

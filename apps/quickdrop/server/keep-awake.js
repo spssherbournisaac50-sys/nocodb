@@ -17,12 +17,13 @@ export function startKeepAwake({ url, intervalMinutes = 10, logger = console }) 
   const ping = async () => {
     try {
       const res = await fetch(target, {
-        headers: { 'User-Agent': 'QuickDrop keep-awake' },
+        headers: { 'User-Agent': 'keep-awake' },
         signal: AbortSignal.timeout(20_000),
       });
       await res.arrayBuffer();
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       if (!healthy) logger.log(`[quickdrop] keep-awake: pinging ${target.href} every ${intervalMinutes} min`);
+      else logger.log('[quickdrop] keep-awake: ok');
       healthy = true;
     } catch (err) {
       healthy = false;
