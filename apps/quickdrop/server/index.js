@@ -1,5 +1,6 @@
 import { createApp } from './app.js';
 import { loadConfig } from './config.js';
+import { startKeepAwake } from './keep-awake.js';
 
 const config = loadConfig();
 const app = await createApp(config);
@@ -7,6 +8,7 @@ const address = await app.listen();
 const shown = address.address === '0.0.0.0' || address.address === '::' ? 'localhost' : address.address;
 console.log(`[quickdrop] ${config.appName} is running at http://${shown}:${address.port}`);
 console.log(`[quickdrop] data directory: ${config.dataDir}`);
+startKeepAwake({ url: config.keepAwakeUrl, intervalMinutes: config.keepAwakeMinutes });
 
 let stopping = false;
 async function shutdown(signal) {

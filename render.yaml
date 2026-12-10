@@ -24,3 +24,6 @@ services:
         value: "0"
       - key: ACCOUNTS_ENABLED
         value: "false"
+      # Ping our own public address every 10 minutes so the free instance never sleeps.
+      - key: KEEP_AWAKE
+        value: "true"

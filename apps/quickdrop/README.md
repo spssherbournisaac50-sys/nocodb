@@ -85,6 +85,7 @@ All settings are environment variables:
 | `ANON_MAX_HOURS` / `USER_MAX_HOURS` | `24` / `168` | How long uploads are kept |
 | `ANON_MAX_DOWNLOADS` / `USER_MAX_DOWNLOADS` | `10` / `100` | Max receivers per transfer |
 | `STORAGE_QUOTA_GB` | `50` | Total disk space for active uploads |
+| `KEEP_AWAKE` / `KEEP_AWAKE_URL` | off | Ping the site's own public address every `KEEP_AWAKE_MINUTES` (default 10) so free hosts don't sleep. `KEEP_AWAKE=true` uses Render's `RENDER_EXTERNAL_URL` |
 | `CODE_TTL_MINUTES` | `60` | Lifetime of a 6-digit code (senders can create a new one) |
 | `SIGNUP_ENABLED` | `true` | Allow creating accounts |
 | `RELAY_ENABLED` | `true` | Relay Live transfers through the server when a direct connection fails |
@@ -120,7 +121,7 @@ If the Blueprint option isn't offered, create the service by hand under **New â†
 
 - **Files go Live** (device to device). There's no size limit, and file data uses none of Render's bandwidth unless the encrypted relay fallback is needed. Text messages still work.
 - **Stored uploads and accounts are off** (`ANON_MAX_GB=0`, `ACCOUNTS_ENABLED=false`). Free services have no persistent disk and are wiped whenever they sleep or restart.
-- **Sleeps after about 15 idle minutes.** The next visitor waits roughly a minute while it wakes up. An open transfer page keeps it awake. A free uptime monitor pinging `/healthz` every 10 minutes avoids the wake-up delay; one service fits in the 750 free hours a month.
+- **Never sleeps.** Free services normally sleep after about 15 idle minutes. With `KEEP_AWAKE=true` (already in `render.yaml`), the server requests its own public `/healthz` every 10 minutes, so Render sees regular traffic. Running around the clock uses about 744 of the 750 free instance hours a month, so it only fits one always-on free service per workspace.
 - **Outgoing bandwidth is capped at 5 GB a month** (reported for workspaces since Render's 2026 pricing change). Without a card on file, Render pauses the service instead of charging you. Check Render's pricing page for the current numbers.
 
 When you outgrow this, move to a host with a persistent disk (e.g. a small VPS with the Docker setup below), then turn Upload mode and accounts back on.

@@ -4,7 +4,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
+import http from 'node:http';
+import { loadConfig } from '../server/config.js';
 import { describeDevice } from '../server/http.js';
+import { startKeepAwake } from '../server/keep-awake.js';
 import { DIRECT_CHUNK_SIZE, locateChunk, planChunks } from '../public/js/shared/chunks.js';
 import {
   codeLookup,
@@ -168,5 +171,37 @@ describe('device descriptions', () => {
       describeDevice('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36 Edg/130.0'),
       'Windows PC · Edge',
     );
+  });
+});
+
+describe('keep-awake', () => {
+  test('is off by default and picks up Render\'s public address when enabled', () => {
+    assert.equal(loadConfig({}, {}).keepAwakeUrl, '');
+    assert.equal(loadConfig({}, { KEEP_AWAKE: 'true', RENDER_EXTERNAL_URL: 'https://x.onrender.com' }).keepAwakeUrl, 'https://x.onrender.com');
+    assert.equal(loadConfig({}, { KEEP_AWAKE_URL: 'https://drop.example.com' }).keepAwakeUrl, 'https://drop.example.com');
+  });
+
+  test('regularly requests the public health check', async () => {
+    let hits = 0;
+    const server = http.createServer((req, res) => {
+      if (req.url === '/healthz') hits++;
+      res.end('{"ok":true}');
+    });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    const logs = [];
+    const logger = { log: (m) => logs.push(m), warn: (m) => logs.push(m) };
+    const stop = startKeepAwake({ url: `http://127.0.0.1:${server.address().port}`, intervalMinutes: 0.002, logger });
+    await new Promise((r) => setTimeout(r, 500));
+    stop();
+    server.close();
+    assert.ok(hits >= 2, `expected repeated pings, got ${hits}`);
+    assert.equal(logs.filter((m) => m.includes('keep-awake: pinging')).length, 1);
+  });
+
+  test('ignores invalid addresses', () => {
+    const logs = [];
+    const stop = startKeepAwake({ url: 'ftp://nope', logger: { log() {}, warn: (m) => logs.push(m) } });
+    stop();
+    assert.match(logs[0], /disabled/);
   });
 });

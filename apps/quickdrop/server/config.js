@@ -57,6 +57,10 @@ export function loadConfig(overrides = {}, env = process.env) {
     // Live transfers end if the sender's tab stays disconnected this long.
     hostGraceSeconds: num(env.HOST_GRACE_SECONDS, 120),
     sweepIntervalMs: num(env.SWEEP_INTERVAL_MS, 30_000),
+    // Self-ping to stop free hosts from sleeping. KEEP_AWAKE=true uses the
+    // address Render provides (RENDER_EXTERNAL_URL); KEEP_AWAKE_URL sets it directly.
+    keepAwakeUrl: env.KEEP_AWAKE_URL || (bool(env.KEEP_AWAKE, false) ? env.RENDER_EXTERNAL_URL || '' : ''),
+    keepAwakeMinutes: num(env.KEEP_AWAKE_MINUTES, 10),
     limits: {
       anonymous: {
         maxBytes: num(env.ANON_MAX_GB, 4) * GiB,
