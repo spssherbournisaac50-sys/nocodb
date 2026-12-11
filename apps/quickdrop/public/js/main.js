@@ -3,6 +3,7 @@ import { api, explain } from './api.js';
 import { renderChatHome, renderChatRoom } from './chat.js';
 import { initInstall, installButton } from './install.js';
 import { renderPrivacy } from './privacy.js';
+import { renderTerms } from './terms.js';
 import { renderReceive } from './receive.js';
 import { renderSend } from './send.js';
 import { h } from './ui.js';
@@ -14,6 +15,7 @@ const ROUTES = [
   { re: /^\/account\/?$/, view: 'account', render: renderAccount },
   { re: /^\/chat\/?$/, view: 'chat', render: renderChatHome },
   { re: /^\/privacy\/?$/, view: 'privacy', render: renderPrivacy },
+  { re: /^\/terms\/?$/, view: 'terms', render: renderTerms },
   { re: /^\/c\/([A-Za-z0-9_-]{22})\/?$/, view: 'chat', render: renderChatRoom, params: (m) => ({ id: m[1] }) },
 ];
 
@@ -69,7 +71,7 @@ function render({ focus = false } = {}) {
   const handle = route.render(root, app, route.params ? route.params(match) : {});
   app.current = { view: route.view, handle, path: currentUrl() };
   updateNav(route.view);
-  const titles = { send: 'Send files instantly', receive: 'Receive files', account: 'Account', chat: 'Anonymous chat', privacy: 'Privacy' };
+  const titles = { send: 'Send files instantly', receive: 'Receive files', account: 'Account', chat: 'Anonymous chat', privacy: 'Privacy', terms: 'Terms of use' };
   document.title = `${app.config.appName} · ${titles[route.view]}`;
   if (focus) {
     window.scrollTo(0, 0);

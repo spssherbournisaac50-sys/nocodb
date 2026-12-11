@@ -30,11 +30,15 @@ const APP_ROUTES = [
   /^\/account\/?$/,
   /^\/chat\/?$/,
   /^\/privacy\/?$/,
+  /^\/terms\/?$/,
   /^\/r\/[A-Za-z0-9_-]{22}\/?$/,
   /^\/c\/[A-Za-z0-9_-]{22}\/?$/,
 ];
 
-export function createStaticHandler(publicDir, appName) {
+// Transfer and chat links are private: keep them out of search engines.
+const PRIVATE_ROUTES = [/^\/r\//, /^\/c\//];
+
+export function createStaticHandler(publicDir, { appName, originFor }) {
   const root = path.resolve(publicDir);
 
   async function serveFile(res, file, req, transform) {
@@ -68,16 +72,18 @@ export function createStaticHandler(publicDir, appName) {
   }
 
   const escape = (s) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-  const renderIndex = (html) => html.replaceAll('%APP_NAME%', escape(appName));
+  const render = (req) => (text) =>
+    text.replaceAll('%APP_NAME%', escape(appName)).replaceAll('%ORIGIN%', escape(originFor(req)));
 
   return async function handleStatic(req, res, pathname) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return false;
     if (APP_ROUTES.some((re) => re.test(pathname))) {
-      return serveFile(res, path.join(root, 'index.html'), req, renderIndex);
+      if (PRIVATE_ROUTES.some((re) => re.test(pathname))) res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      return serveFile(res, path.join(root, 'index.html'), req, render(req));
     }
     if (VENDOR[pathname]) return serveFile(res, VENDOR[pathname], req);
     if (pathname === '/manifest.webmanifest') {
-      return serveFile(res, path.join(root, 'manifest.webmanifest'), req, renderIndex);
+      return serveFile(res, path.join(root, 'manifest.webmanifest'), req, render(req));
     }
     let decoded;
     try {

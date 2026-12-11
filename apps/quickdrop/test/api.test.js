@@ -729,3 +729,47 @@ describe('ads', () => {
     assert.equal(loadConfig({}, { ADS_HTML: '<b>ad</b>', ADS_DISABLED: 'true' }).ads.enabled, false);
   });
 });
+
+describe('launch: link previews and search engines', () => {
+  test('pages carry full link-preview tags', async () => {
+    const html = await (await fetch(`${srv.base}/`)).text();
+    assert.match(html, new RegExp(`<meta property="og:image" content="${srv.base}/og-image.png">`));
+    assert.match(html, new RegExp(`<link rel="canonical" href="${srv.base}/">`));
+    assert.match(html, /twitter:card" content="summary_large_image"/);
+    const image = await fetch(`${srv.base}/og-image.png`);
+    assert.equal(image.status, 200);
+    assert.equal(image.headers.get('content-type'), 'image/png');
+  });
+
+  test('private transfer and chat links are kept out of search engines', async () => {
+    const privateLink = await fetch(`${srv.base}/r/AAAAAAAAAAAAAAAAAAAAAA`);
+    assert.equal(privateLink.headers.get('x-robots-tag'), 'noindex, nofollow');
+    const chatLink = await fetch(`${srv.base}/c/AAAAAAAAAAAAAAAAAAAAAA`);
+    assert.equal(chatLink.headers.get('x-robots-tag'), 'noindex, nofollow');
+    assert.equal((await fetch(`${srv.base}/`)).headers.get('x-robots-tag'), null);
+
+    const robots = await (await fetch(`${srv.base}/robots.txt`)).text();
+    assert.match(robots, /Disallow: \/r\//);
+    assert.match(robots, /Disallow: \/c\//);
+    assert.match(robots, new RegExp(`Sitemap: ${srv.base}/sitemap.xml`));
+
+    const sitemap = await (await fetch(`${srv.base}/sitemap.xml`)).text();
+    for (const page of ['/', '/receive', '/chat', '/privacy', '/terms']) {
+      assert.match(sitemap, new RegExp(`<loc>${srv.base}${page}</loc>`));
+    }
+    assert.doesNotMatch(sitemap, /\/r\/|\/c\//);
+  });
+
+  test('a configured public address wins over the request host', async () => {
+    const { loadConfig } = await import('../server/config.js');
+    assert.equal(loadConfig({}, { RENDER_EXTERNAL_URL: 'https://switch-text.onrender.com/' }).publicUrl, 'https://switch-text.onrender.com');
+    assert.equal(
+      loadConfig({}, { PUBLIC_URL: 'https://switchtext.in', RENDER_EXTERNAL_URL: 'https://x.onrender.com' }).publicUrl,
+      'https://switchtext.in',
+    );
+  });
+
+  test('the terms page is served', async () => {
+    assert.equal((await fetch(`${srv.base}/terms`)).status, 200);
+  });
+});

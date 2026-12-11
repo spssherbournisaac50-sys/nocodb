@@ -50,7 +50,14 @@ export async function createApp(config) {
   hub.chat = chat;
   service.codeTakenElsewhere = (lookup) => chat.hasActiveCode(lookup);
 
-  const handleStatic = createStaticHandler(PUBLIC_DIR, config.appName);
+  // The site's public origin, for link previews and the sitemap.
+  function originFor(req) {
+    if (config.publicUrl) return config.publicUrl;
+    const host = String(req.headers.host || 'localhost').replace(/[^A-Za-z0-9.:[\]-]/g, '');
+    return `${isSecureRequest(req, config.trustProxy) ? 'https' : 'http'}://${host}`;
+  }
+
+  const handleStatic = createStaticHandler(PUBLIC_DIR, { appName: config.appName, originFor });
 
   function currentUser(req) {
     if (!config.accountsEnabled) return null;
@@ -281,6 +288,36 @@ ${config.ads.html}
 
     if (pathname === '/healthz') {
       sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    if (pathname === '/robots.txt' && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' });
+      res.end(
+        [
+          'User-agent: *',
+          'Allow: /',
+          'Disallow: /r/',
+          'Disallow: /c/',
+          'Disallow: /api/',
+          'Disallow: /ads/',
+          '',
+          `Sitemap: ${originFor(req)}/sitemap.xml`,
+          '',
+        ].join('\n'),
+      );
+      return;
+    }
+
+    if (pathname === '/sitemap.xml' && req.method === 'GET') {
+      const origin = originFor(req);
+      const pages = ['/', '/receive', ...(config.chat.enabled ? ['/chat'] : []), '/privacy', '/terms'];
+      res.writeHead(200, { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600' });
+      res.end(
+        `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages
+          .map((p) => `  <url><loc>${origin}${p}</loc></url>`)
+          .join('\n')}\n</urlset>\n`,
+      );
       return;
     }
 

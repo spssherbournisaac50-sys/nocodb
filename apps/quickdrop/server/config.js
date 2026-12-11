@@ -109,6 +109,9 @@ export function loadConfig(overrides = {}, env = process.env) {
     iceServers: iceServers(env),
     ads: adsConfig(env),
     contactEmail: env.CONTACT_EMAIL || '',
+    // Public address used in link previews, robots.txt and the sitemap.
+    // Render sets RENDER_EXTERNAL_URL automatically.
+    publicUrl: (env.PUBLIC_URL || env.RENDER_EXTERNAL_URL || '').replace(/\/+$/, ''),
   };
   return {
     ...base,
