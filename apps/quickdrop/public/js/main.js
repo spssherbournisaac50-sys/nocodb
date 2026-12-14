@@ -4,6 +4,7 @@ import { renderChatHome, renderChatRoom } from './chat.js';
 import { initInstall, installButton } from './install.js';
 import { renderPrivacy } from './privacy.js';
 import { renderTerms } from './terms.js';
+import { inAppNotice } from './inapp.js';
 import { renderReceive } from './receive.js';
 import { renderSend } from './send.js';
 import { h } from './ui.js';
@@ -68,6 +69,8 @@ function render({ focus = false } = {}) {
   }
   app.current?.handle?.teardown?.();
   root.replaceChildren();
+  const notice = inAppNotice(app.config.appName);
+  if (notice) root.append(notice);
   const handle = route.render(root, app, route.params ? route.params(match) : {});
   app.current = { view: route.view, handle, path: currentUrl() };
   updateNav(route.view);
@@ -114,6 +117,17 @@ window.addEventListener('popstate', () => {
   render({ focus: true });
 });
 
+// The server inlines the settings into the page so the first screen doesn't
+// wait for a separate request.
+function bootConfig() {
+  try {
+    const text = document.getElementById('boot-config')?.textContent?.trim();
+    return text && text.startsWith('{') ? JSON.parse(text) : null;
+  } catch {
+    return null;
+  }
+}
+
 async function boot() {
   // WebCrypto (used for end-to-end encryption) only exists on HTTPS or localhost.
   if (!globalThis.crypto?.subtle) {
@@ -132,7 +146,7 @@ async function boot() {
     return;
   }
   try {
-    app.config = await api.config();
+    app.config = bootConfig() || (await api.config());
     app.user = app.config.user;
   } catch (err) {
     root.replaceChildren(

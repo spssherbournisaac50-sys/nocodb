@@ -1,12 +1,13 @@
 import { api, explain, withRetry } from './api.js';
 import { rememberTransfer } from './history.js';
-import { qrSvg } from './qr.js';
+import { loadQr, qrSvg } from './qr.js';
+import { keepScreenOn } from './wakelock.js';
 import { receiveCard } from './receive.js';
 import { DIRECT_CHUNK_SIZE, MAX_FILES, UPLOAD_CHUNK_SIZE, locateChunk, planChunks } from './shared/chunks.js';
 import { formatCode, generateCode, sealKeyWithCode } from './shared/code.js';
 import { deriveTransferChat, encryptChunk, encryptJson, generateFileKey, importFileKey, toB64url } from './shared/crypto.js';
 import { chatDock } from './chat.js';
-import { installButton } from './install.js';
+import { installButton, installPossible } from './install.js';
 import { adSlot } from './ads.js';
 import { SignalClient } from './signal.js';
 import { connectAsHost } from './transport.js';
@@ -381,7 +382,7 @@ export function renderSend(root, app) {
       { class: 'lede' },
       'No sign-up needed. Pick files or type a message, then scan the QR code or enter the 6-digit code on the other device.',
     ),
-    h('div', { class: 'hero-install' }, installButton('btn btn-secondary btn-sm')),
+    h('div', { class: 'hero-install', dataset: { reserve: String(installPossible()) } }, installButton('btn btn-secondary btn-sm')),
   );
   const workArea = h('div', { class: 'work-area' }, composeCard, receiveCard(app, { compact: true }));
   const info = infoSections(app);
@@ -435,6 +436,7 @@ export function renderSend(root, app) {
         expiresAt: created.expiresAt,
       });
       session = { ...created, code, codeState: 'active', link, mode, files, text, plan, key, rawKey };
+      await loadQr();
       showShare(session);
     } catch (err) {
       toast(explain(err), 'error');
@@ -446,6 +448,9 @@ export function renderSend(root, app) {
   function showShare(s) {
     s.abort = new AbortController();
     s.ended = false;
+    // Phones suspend pages when the screen turns off, which would stop the
+    // transfer. Keep it on while this device is needed.
+    s.releaseScreen = keepScreenOn();
     s.delivered = 0;
     s.uploading = false;
     s.uploaded = new Set();
@@ -640,6 +645,7 @@ export function renderSend(root, app) {
     function finish(status) {
       if (s.ended) return;
       s.ended = true;
+      s.releaseScreen?.();
       s.abort.abort();
       s.peerAbort?.abort();
       s.channel?.close();
@@ -905,6 +911,7 @@ export function renderSend(root, app) {
         if (!signal.aborted) {
           uploadBar.done('Uploaded · the receiver can download any time');
           log('Upload finished', 'ok');
+          s.releaseScreen?.();
         }
       } catch (err) {
         if (signal.aborted || s.ended) return;
@@ -937,6 +944,7 @@ export function renderSend(root, app) {
     cleanups.push(() => {
       clearInterval(ticker);
       s.torndown = true;
+      s.releaseScreen?.();
       s.dock?.destroy();
       s.ended = true;
       s.abort.abort();

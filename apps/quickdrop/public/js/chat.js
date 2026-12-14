@@ -7,7 +7,7 @@
 
 import { api, explain } from './api.js';
 import { MAX_NAME, cleanName, colorFor, getMyName, initials, setMyName } from './names.js';
-import { qrSvg } from './qr.js';
+import { loadQr, qrSvg } from './qr.js';
 import { receiveCard } from './receive.js';
 import { adSlot } from './ads.js';
 import { generateCode, sealKeyWithCode } from './shared/code.js';
@@ -542,11 +542,13 @@ function invitePanel({ roomId, link, rawKey, owner }) {
   const shareBtn = navigator.share
     ? h('button', { class: 'btn btn-secondary', type: 'button', onclick: () => navigator.share({ title: 'Join my chat', url: link }).catch(() => {}) }, icon('share'), 'Share')
     : null;
+  const qrHolder = h('div', { class: 'qr-box qr-box-sm' });
+  loadQr().then(() => qrHolder.append(qrSvg(link, 'QR code to join this chat')));
   const el = h(
     'section',
     { class: 'card invite-card', 'aria-label': 'Invite people' },
     h('div', { class: 'card-head' }, h('h2', null, 'Invite people'), h('span', { class: 'chip' }, 'QR · code · link')),
-    h('div', { class: 'qr-box qr-box-sm' }, qrSvg(link, 'QR code to join this chat')),
+    qrHolder,
     h('p', { class: 'qr-caption' }, icon('phone'), 'Scan with a phone camera to join'),
     codeBlock,
     h('div', { class: 'label' }, 'Or share the link'),

@@ -1,5 +1,6 @@
 import { codeTaken, isLookup, validateCodePayload } from './codes.js';
 import { HttpError, hashToken, randomToken, safeEqualHex } from './http.js';
+import { RateLimiter } from './rate-limit.js';
 
 // Anonymous, end-to-end encrypted chat rooms.
 //
@@ -17,6 +18,9 @@ const MAX_SIGNAL_CHARS = 2 * 1024;
 const HISTORY_MESSAGES = 100;
 const HISTORY_CHARS = 512 * 1024;
 const MAX_ROOMS_PER_SOCKET = 4;
+// Rooms nobody has used (no second person, no message) are dropped quickly
+// once empty, so they can't pile up.
+const UNUSED_ROOM_MS = 2 * 60_000;
 const RATE_WINDOW_MS = 10_000;
 const RATE_MAX = 40;
 
@@ -31,6 +35,7 @@ export class ChatHub {
     this.transfers = transfers; // for the shared code namespace
     this.rooms = new Map(); // id -> room
     this.codes = new Map(); // lookup -> room id
+    this.newRooms = new RateLimiter({ windowMs: 3600_000, max: config.chat.roomsPerHourPerIp });
   }
 
   get maxRooms() {
@@ -52,6 +57,7 @@ export class ChatHub {
       history: [],
       historyChars: 0,
       code: null,
+      used: false,
       emptySince: Date.now(),
     };
     this.rooms.set(id, room);
@@ -151,6 +157,7 @@ export class ChatHub {
     // unguessable because it is derived from that secret key.
     let room = this.rooms.get(id);
     if (!room) {
+      if (!this.newRooms.take(ws.ip || 'unknown')) return send(ws, { t: 'chat-error', room: id, code: 'rate_limited' });
       try {
         room = this.#newRoom(id);
       } catch {
@@ -164,6 +171,7 @@ export class ChatHub {
     if (previous && previous !== ws) previous.chatRooms?.delete(id);
     room.members.set(member, ws);
     room.emptySince = null;
+    if (room.members.size > 1) room.used = true;
     ws.chatRooms.set(id, member);
     send(ws, {
       t: 'chat-joined',
@@ -190,6 +198,7 @@ export class ChatHub {
     }
     if (data.length > MAX_MESSAGE_CHARS) return send(ws, { t: 'chat-error', room: id, code: 'too_large' });
     const { room, member } = joined;
+    room.used = true;
     const entry = { id: messageId, from: member, data, ts: Date.now() };
     room.history.push(entry);
     room.historyChars += data.length;
@@ -230,13 +239,16 @@ export class ChatHub {
 
   sweep() {
     const now = Date.now();
+    this.newRooms.sweep();
     const emptyTtl = this.config.chat.emptyRoomMinutes * 60_000;
     for (const [id, room] of this.rooms) {
       if (room.code && room.code.expiresAt <= now) {
         this.codes.delete(room.code.lookup);
         room.code = null;
       }
-      if (room.members.size === 0 && room.emptySince && now - room.emptySince > emptyTtl) {
+      // Rooms with an invite code stay for the code's lifetime even if unused.
+      const ttl = room.used || room.code ? emptyTtl : UNUSED_ROOM_MS;
+      if (room.members.size === 0 && room.emptySince && now - room.emptySince > ttl) {
         if (room.code) this.codes.delete(room.code.lookup);
         this.rooms.delete(id);
       }

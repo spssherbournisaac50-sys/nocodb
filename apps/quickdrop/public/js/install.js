@@ -1,5 +1,6 @@
 // "Install app" support. Android/desktop Chrome and Edge offer a real install
 // prompt; on iPhone and iPad we explain Safari's "Add to Home Screen".
+import { inAppBrowserName } from './inapp.js';
 import { h, icon } from './ui.js';
 
 let deferred = null;
@@ -8,6 +9,11 @@ const isIos =
   /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const installed = () =>
   window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+
+// Whether this browser could ever offer installing (used to reserve space).
+export function installPossible() {
+  return !installed() && !inAppBrowserName() && (isIos || 'BeforeInstallPromptEvent' in window);
+}
 
 function refresh() {
   const show = !installed() && (Boolean(deferred) || isIos);

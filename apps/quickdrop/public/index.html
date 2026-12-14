@@ -8,10 +8,10 @@
   <meta name="theme-color" content="#4f46e5" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0c0d12" media="(prefers-color-scheme: dark)">
   <meta name="color-scheme" content="light dark">
-  <link rel="canonical" href="%ORIGIN%/">
+  <link rel="canonical" href="%CANONICAL%">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="%APP_NAME%">
-  <meta property="og:url" content="%ORIGIN%/">
+  <meta property="og:url" content="%CANONICAL%">
   <meta property="og:title" content="%APP_NAME% · Send files and messages instantly">
   <meta property="og:description" content="Send files, text and messages to any device with a QR code or a 6-digit code. End-to-end encrypted, free, no sign-up.">
   <meta property="og:image" content="%ORIGIN%/og-image.png">
@@ -30,7 +30,30 @@
   <meta name="apple-mobile-web-app-title" content="%APP_NAME%">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="stylesheet" href="/styles.css">
+  <script type="application/json" id="boot-config">%BOOT_CONFIG%</script>
   <script type="module" src="/js/main.js"></script>
+  <link rel="modulepreload" href="/js/main.js">
+  <link rel="modulepreload" href="/js/ui.js">
+  <link rel="modulepreload" href="/js/api.js">
+  <link rel="modulepreload" href="/js/send.js">
+  <link rel="modulepreload" href="/js/receive.js">
+  <link rel="modulepreload" href="/js/chat.js">
+  <link rel="modulepreload" href="/js/account.js">
+  <link rel="modulepreload" href="/js/history.js">
+  <link rel="modulepreload" href="/js/install.js">
+  <link rel="modulepreload" href="/js/ads.js">
+  <link rel="modulepreload" href="/js/privacy.js">
+  <link rel="modulepreload" href="/js/terms.js">
+  <link rel="modulepreload" href="/js/names.js">
+  <link rel="modulepreload" href="/js/signal.js">
+  <link rel="modulepreload" href="/js/transport.js">
+  <link rel="modulepreload" href="/js/qr.js">
+  <link rel="modulepreload" href="/js/wakelock.js">
+  <link rel="modulepreload" href="/js/inapp.js">
+  <link rel="modulepreload" href="/js/shared/crypto.js">
+  <link rel="modulepreload" href="/js/shared/code.js">
+  <link rel="modulepreload" href="/js/shared/chunks.js">
+  <link rel="modulepreload" href="/js/shared/zip.js">
 </head>
 <body>
   <a class="skip-link" href="#app">Skip to content</a>

@@ -1,6 +1,7 @@
 import { api, explain, withRetry } from './api.js';
 import { chatDock } from './chat.js';
 import { adSlot } from './ads.js';
+import { keepScreenOn } from './wakelock.js';
 import { scanQr } from './qr.js';
 import { locateChunk } from './shared/chunks.js';
 import { codeLookup, normalizeCode, openKeyWithCode } from './shared/code.js';
@@ -368,6 +369,7 @@ export function renderReceive(root, app, params) {
     ctx.sink = sink;
     const abort = new AbortController();
     active = { abort };
+    const releaseScreen = keepScreenOn();
     const bar = progressBar('Download progress');
     const route = h('p', { class: 'muted route' });
     const meter = new SpeedMeter();
@@ -429,6 +431,7 @@ export function renderReceive(root, app, params) {
       showMessage('error', 'Transfer interrupted', explain(err), [retry, enterButton()]);
     } finally {
       active = null;
+      releaseScreen();
     }
   }
 

@@ -111,6 +111,9 @@ All settings are environment variables:
 | `CHAT_ENABLED` | `true` | Offer anonymous chat |
 | `CHAT_MAX_ROOMS` / `CHAT_MAX_MEMBERS` | `1000` / `50` | Open chat rooms per server / people per room |
 | `CHAT_EMPTY_ROOM_MINUTES` | `30` | How long an empty chat (and its encrypted history) is kept in memory |
+| `CHAT_ROOMS_PER_HOUR_PER_IP` | `60` | New chat rooms one IP address may open per hour. Unused empty rooms are dropped after 2 minutes |
+| `HOST_GRACE_SECONDS` | `600` | How long a Live transfer waits for a sender who switched apps or lost signal |
+| `PUBLIC_URL` | Render's address | The site's public address, used for link previews, the sitemap and canonical links |
 | `ADS_HTML` / `ADS_HTML_BASE64` | – | The ad network's banner code. Ads stay off without it |
 | `ADS_PLACEMENTS` | all four | Comma-separated subset of `home`, `chat-home`, `received`, `delivered` |
 | `ADS_HEIGHT` / `ADS_LABEL` | `280` / `Advertisement` | Slot height in pixels and the label shown above each ad |

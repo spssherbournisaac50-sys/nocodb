@@ -333,3 +333,67 @@ describe('ads in the browser', () => {
     await receiver.context().close();
   });
 });
+
+describe('mobile robustness', () => {
+  let mobSrv;
+  before(async () => {
+    mobSrv = await startServer({ iceServers: [] });
+  });
+  after(() => mobSrv?.stop());
+
+  // Records screen wake-lock requests and releases made by the page.
+  const trackWakeLock = () => {
+    window.__wake = { requested: 0, released: 0 };
+    Object.defineProperty(navigator, 'wakeLock', {
+      configurable: true,
+      value: {
+        request: async () => {
+          window.__wake.requested++;
+          const lock = new EventTarget();
+          lock.release = async () => {
+            window.__wake.released++;
+            lock.dispatchEvent(new Event('release'));
+          };
+          return lock;
+        },
+      },
+    });
+  };
+
+  test('the screen stays on while sending and receiving, and is released afterwards', async () => {
+    const sender = await device();
+    const receiver = await device();
+    await sender.addInitScript(trackWakeLock);
+    await receiver.addInitScript(trackWakeLock);
+    await sender.goto(`${mobSrv.base}/`);
+    await sender.setInputFiles('.send-card input[type=file]', [file('clip.mp4', 300 * 1024, 'video/mp4')]);
+    await sender.click('.send-card .btn-primary');
+    await sender.waitForSelector('[data-testid=share-link]');
+    assert.equal(await sender.evaluate(() => window.__wake.requested), 1, 'sender keeps the screen on while waiting');
+    const link = await sender.inputValue('[data-testid=share-link]');
+
+    await receiver.goto(link);
+    await Promise.all([receiver.waitForEvent('download'), receiver.click('[data-testid=accept]')]);
+    await receiver.waitForSelector('[data-testid=done]');
+    assert.deepEqual(await receiver.evaluate(() => window.__wake), { requested: 1, released: 1 });
+    await sender.waitForSelector('[data-testid=send-status]:has-text("Delivered")');
+    assert.equal(await sender.evaluate(() => window.__wake.released), 1, 'released once delivered');
+    await sender.context().close();
+    await receiver.context().close();
+  });
+
+  test('people inside Instagram’s browser are told to open their real browser', async () => {
+    const page = await device({
+      userAgent:
+        'Mozilla/5.0 (Linux; Android 14; SM-S918B Build/UP1A) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0 Mobile Safari/537.36 Instagram 350.0.0.0 Android',
+    });
+    await page.goto(`${mobSrv.base}/receive`);
+    await page.waitForSelector('.inapp-note:has-text("Instagram")');
+    const normal = await device();
+    await normal.goto(`${mobSrv.base}/receive`);
+    await normal.waitForSelector('[data-testid=code-input]');
+    assert.equal(await normal.locator('.inapp-note').count(), 0);
+    await page.context().close();
+    await normal.context().close();
+  });
+});

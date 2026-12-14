@@ -6,7 +6,7 @@
   --card: #ffffff;
   --text: #11131a;
   --muted: #5b6074;
-  --faint: #8a8fa3;
+  --faint: #636879;
   --border: #e4e6ef;
   --border-strong: #d3d6e3;
   --primary: #4f46e5;
@@ -38,7 +38,7 @@
     --card: #15171f;
     --text: #eef0f7;
     --muted: #a0a5b9;
-    --faint: #737890;
+    --faint: #8b90a8;
     --border: #252935;
     --border-strong: #333847;
     --primary: #818cf8;
@@ -215,6 +215,9 @@ main {
   flex: 1;
   width: 100%;
   max-width: 1080px;
+  /* Keeps the footer below the fold while the app starts, so nothing jumps. */
+  min-height: calc(100vh - 60px);
+  min-height: calc(100dvh - 60px);
   margin: 0 auto;
   padding: 24px 16px 56px;
   outline: none;
@@ -904,6 +907,10 @@ main {
   background: #fff;
   border: 1px solid var(--border);
   box-shadow: 0 6px 24px rgb(16 24 40 / 0.08);
+}
+
+.qr-box {
+  aspect-ratio: 1;
 }
 
 .qr-box svg {
@@ -2220,9 +2227,36 @@ body:has(.chat-fab) .footer {
   margin-top: 16px;
 }
 
-.hero-install:not(:has(button:not([hidden]))),
+/* Space for the install button is reserved so the page doesn't jump when the
+   browser announces, a moment after loading, that the app can be installed. */
+.hero-install[data-reserve="true"] {
+  min-height: 36px;
+}
+
+.hero-install:not([data-reserve="true"]):not(:has(button:not([hidden]))) {
+  display: none;
+}
+
 .footer-install:not(:has(button:not([hidden]))) {
   display: none;
+}
+
+.inapp-note {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 0 auto 16px;
+  max-width: 720px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--warn-soft);
+  color: var(--text);
+  font-size: 0.9rem;
+}
+
+.inapp-note .icon {
+  color: var(--warn);
+  margin-top: 1px;
 }
 
 .sheet-backdrop {

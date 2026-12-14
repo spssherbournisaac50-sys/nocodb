@@ -1,9 +1,15 @@
-import qrcode from '/vendor/qrcode.mjs';
 import { h, icon } from './ui.js';
+
+// The QR generator (~50 KB) is only fetched when a QR code is first needed.
+let qrcode = null;
+export async function loadQr() {
+  if (!qrcode) qrcode = (await import('/vendor/qrcode.mjs')).default;
+}
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 export function qrSvg(text, label = 'QR code') {
+  if (!qrcode) throw new Error('Call loadQr() first');
   const qr = qrcode(0, 'M');
   qr.addData(text);
   qr.make();

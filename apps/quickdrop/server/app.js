@@ -18,7 +18,7 @@ import {
 } from './http.js';
 import { RateLimiter } from './rate-limit.js';
 import { SignalingHub } from './signaling.js';
-import { createStaticHandler } from './static.js';
+import { createNotFoundHandler, createStaticHandler } from './static.js';
 import { ChunkStore } from './storage.js';
 import { TransferService } from './transfers.js';
 
@@ -57,7 +57,12 @@ export async function createApp(config) {
     return `${isSecureRequest(req, config.trustProxy) ? 'https' : 'http'}://${host}`;
   }
 
-  const handleStatic = createStaticHandler(PUBLIC_DIR, { appName: config.appName, originFor });
+  const handleStatic = createStaticHandler(PUBLIC_DIR, {
+    appName: config.appName,
+    originFor,
+    bootConfig: (req) => publicConfig(currentUser(req)),
+  });
+  const notFound = createNotFoundHandler(PUBLIC_DIR, config.appName);
 
   function currentUser(req) {
     if (!config.accountsEnabled) return null;
@@ -378,10 +383,7 @@ ${config.ads.html}
     } catch (err) {
       console.error('[quickdrop] static', pathname, err);
     }
-    if (!res.headersSent) {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('Not found');
-    }
+    if (!res.headersSent) await notFound(req, res);
   }
 
   const server = http.createServer((req, res) => {

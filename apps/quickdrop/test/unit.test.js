@@ -231,3 +231,12 @@ describe('chat crypto', async () => {
     assert.notDeepEqual((await deriveTransferChat(generateFileKey())).roomId, one.roomId);
   });
 });
+
+describe('in-app browsers', async () => {
+  const { inAppBrowserName } = await import('../public/js/inapp.js');
+  test('are recognised so people can be told to open their real browser', () => {
+    assert.equal(inAppBrowserName('Mozilla/5.0 (Linux; Android 14) ... Instagram 312.0.0.0 Android'), 'Instagram');
+    assert.equal(inAppBrowserName('Mozilla/5.0 (iPhone) ... [FBAN/FBIOS;FBAV/450.0]'), 'Facebook');
+    assert.equal(inAppBrowserName('Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36'), null);
+  });
+});

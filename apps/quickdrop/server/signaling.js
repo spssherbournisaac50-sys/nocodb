@@ -62,6 +62,7 @@ export class SignalingHub {
 
   #onConnection(ws, req) {
     ws.isAlive = true;
+    ws.ip = this.clientIp(req);
     ws.device = describeDevice(req.headers['user-agent']);
     ws.on('pong', () => {
       ws.isAlive = true;

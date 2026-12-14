@@ -75,7 +75,9 @@ export function loadConfig(overrides = {}, env = process.env) {
     storageQuotaBytes: num(env.STORAGE_QUOTA_GB, 50) * GiB,
     codeTtlMinutes: num(env.CODE_TTL_MINUTES, 60),
     // Live transfers end if the sender's tab stays disconnected this long.
-    hostGraceSeconds: num(env.HOST_GRACE_SECONDS, 120),
+    // Generous, because phones drop the connection while the sender switches
+    // to WhatsApp & co. to share the code.
+    hostGraceSeconds: num(env.HOST_GRACE_SECONDS, 600),
     sweepIntervalMs: num(env.SWEEP_INTERVAL_MS, 30_000),
     // Self-ping to stop free hosts from sleeping. KEEP_AWAKE=true uses the
     // address Render provides (RENDER_EXTERNAL_URL); KEEP_AWAKE_URL sets it directly.
@@ -99,6 +101,8 @@ export function loadConfig(overrides = {}, env = process.env) {
       maxMembers: num(env.CHAT_MAX_MEMBERS, 50),
       // Rooms (and their encrypted history) are forgotten this long after the last person leaves.
       emptyRoomMinutes: num(env.CHAT_EMPTY_ROOM_MINUTES, 30),
+      // New rooms one IP address may open per hour (stops room-flooding).
+      roomsPerHourPerIp: num(env.CHAT_ROOMS_PER_HOUR_PER_IP, 60),
     },
     rateLimits: {
       createPerHour: num(env.RATE_CREATE_PER_HOUR, 120),

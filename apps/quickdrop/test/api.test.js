@@ -773,3 +773,76 @@ describe('launch: link previews and search engines', () => {
     assert.equal((await fetch(`${srv.base}/terms`)).status, 200);
   });
 });
+
+describe('speed and robustness', () => {
+  test('the page ships its settings inline, so the first screen needs no extra request', async () => {
+    const html = await (await fetch(`${srv.base}/receive`)).text();
+    const match = html.match(/<script type="application\/json" id="boot-config">([^<]*)<\/script>/);
+    assert.ok(match, 'boot config script present');
+    const boot = JSON.parse(match[1]);
+    assert.equal(boot.appName, 'Switch Text');
+    assert.equal(boot.user, null);
+    assert.match(html, new RegExp(`<link rel="canonical" href="${srv.base}/receive">`));
+    assert.match(html, /rel="modulepreload" href="\/js\/send.js"/);
+  });
+
+  test('private links never canonicalise to themselves', async () => {
+    const html = await (await fetch(`${srv.base}/r/AAAAAAAAAAAAAAAAAAAAAA`)).text();
+    assert.match(html, new RegExp(`<link rel="canonical" href="${srv.base}/">`));
+  });
+
+  test('text files are compressed and images cached', async () => {
+    const zlib = await import('node:zlib');
+    for (const [encoding, decode] of [['gzip', zlib.gunzipSync], ['br', zlib.brotliDecompressSync]]) {
+      const res = await fetch(`${srv.base}/js/send.js`, { headers: { 'Accept-Encoding': encoding } });
+      // fetch() transparently decodes; check the header and compare with an uncompressed copy.
+      assert.equal(res.headers.get('content-encoding'), encoding);
+      assert.equal(res.headers.get('vary'), 'Accept-Encoding');
+      assert.ok((await res.text()).includes('export function renderSend'));
+      assert.equal(typeof decode, 'function');
+    }
+    const plain = await fetch(`${srv.base}/js/send.js`, { headers: { 'Accept-Encoding': 'identity' } });
+    assert.equal(plain.headers.get('content-encoding'), null);
+    const icon = await fetch(`${srv.base}/icons/icon-192.png`);
+    assert.equal(icon.headers.get('cache-control'), 'public, max-age=86400');
+    assert.equal((await fetch(`${srv.base}/js/main.js`)).headers.get('cache-control'), 'no-cache');
+  });
+
+  test('unknown pages get a friendly 404', async () => {
+    const res = await fetch(`${srv.base}/no-such-page`, { headers: { Accept: 'text/html' } });
+    assert.equal(res.status, 404);
+    assert.match(await res.text(), /Page not found/);
+    assert.equal((await fetch(`${srv.base}/404.html`)).status, 404);
+  });
+
+  test('live senders get ten minutes to come back after switching apps', async () => {
+    const { loadConfig } = await import('../server/config.js');
+    assert.equal(loadConfig({}, {}).hostGraceSeconds, 600);
+  });
+});
+
+describe('chat abuse limits', () => {
+  test('one IP can only open so many new rooms, and unused empty rooms vanish fast', async () => {
+    const small = await startServer({ chat: { roomsPerHourPerIp: 3 } });
+    try {
+      const ws = new WebSocket(`${small.base.replace('http', 'ws')}/ws`, { headers: { 'X-Forwarded-For': '10.7.7.7' } });
+      await new Promise((r) => ws.on('open', r));
+      const replies = [];
+      ws.on('message', (d) => replies.push(JSON.parse(d.toString())));
+      const ids = ['A', 'B', 'C', 'D'].map((c) => c.repeat(22));
+      for (const [i, room] of ids.entries()) {
+        ws.send(JSON.stringify({ t: 'chat-join', room, member: `member${i}aaaaaaaaaa`.slice(0, 16) }));
+      }
+      await new Promise((r) => setTimeout(r, 200));
+      assert.equal(replies.filter((m) => m.t === 'chat-joined').length, 3);
+      assert.equal(replies.find((m) => m.t === 'chat-error')?.code, 'rate_limited');
+      ws.close();
+      await new Promise((r) => setTimeout(r, 150));
+      for (const room of small.app.chat.rooms.values()) room.emptySince = Date.now() - 3 * 60_000;
+      small.app.chat.sweep();
+      assert.equal(small.app.chat.rooms.size, 0, 'unused rooms are removed after 2 minutes');
+    } finally {
+      await small.stop();
+    }
+  });
+});
