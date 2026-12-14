@@ -14,7 +14,8 @@ function send(ws, message) {
 //  - Upload transfers: pushes real-time events (code used, download progress,
 //    delivered) to the sender's open tab ("watcher").
 export class SignalingHub {
-  constructor({ service, config, limiter, trustProxyIp }) {
+  constructor({ service, config, limiter, trustProxyIp, turn }) {
+    this.turn = turn;
     this.service = service;
     this.config = config;
     this.limiter = limiter;
@@ -153,8 +154,15 @@ export class SignalingHub {
     room.peer = ws;
     ws.role = 'peer';
     ws.room = id;
-    send(ws, { t: 'joined', iceServers: this.config.iceServers, relayEnabled: this.config.relayEnabled });
-    send(room.host, { t: 'peer-joined', device: ws.device, forceRelay: Boolean(forceRelay) });
+    // Both devices get the same ICE servers, including fresh TURN credentials.
+    const servers = this.turn ? this.turn.iceServers() : Promise.resolve(this.config.iceServers);
+    servers
+      .catch(() => this.config.iceServers)
+      .then((iceServers) => {
+        if (room.peer !== ws) return;
+        send(ws, { t: 'joined', iceServers, relayEnabled: this.config.relayEnabled });
+        send(room.host, { t: 'peer-joined', device: ws.device, forceRelay: Boolean(forceRelay), iceServers });
+      });
     return undefined;
   }
 

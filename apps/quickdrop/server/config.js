@@ -111,6 +111,13 @@ export function loadConfig(overrides = {}, env = process.env) {
       socketsPerMinute: num(env.RATE_SOCKETS_PER_MIN, 60),
     },
     iceServers: iceServers(env),
+    // Free TURN relay from Cloudflare (1,000 GB/month free): create a TURN key
+    // in the Cloudflare dashboard (Realtime → TURN) and set both values.
+    turn: {
+      cloudflareKeyId: env.CLOUDFLARE_TURN_KEY_ID || '',
+      cloudflareApiToken: env.CLOUDFLARE_TURN_API_TOKEN || '',
+      cloudflareApiBase: (env.CLOUDFLARE_TURN_API_BASE || 'https://rtc.live.cloudflare.com').replace(/\/+$/, ''),
+    },
     ads: adsConfig(env),
     contactEmail: env.CONTACT_EMAIL || '',
     // Public address used in link previews, robots.txt and the sitemap.
@@ -124,5 +131,6 @@ export function loadConfig(overrides = {}, env = process.env) {
     rateLimits: { ...base.rateLimits, ...(overrides.rateLimits || {}) },
     chat: { ...base.chat, ...(overrides.chat || {}) },
     ads: { ...base.ads, ...(overrides.ads || {}) },
+    turn: { ...base.turn, ...(overrides.turn || {}) },
   };
 }

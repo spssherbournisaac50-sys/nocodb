@@ -773,7 +773,7 @@ export function renderSend(root, app) {
       deliveryBar.busy('Connecting…');
       try {
         const channel = await connectAsHost(s.signal, {
-          iceServers: app.config.iceServers,
+          iceServers: m.iceServers || app.config.iceServers,
           relayEnabled: app.config.relayEnabled,
           forceRelay: m.forceRelay,
         });

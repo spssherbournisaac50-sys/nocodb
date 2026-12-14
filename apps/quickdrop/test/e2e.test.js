@@ -397,3 +397,70 @@ describe('mobile robustness', () => {
     await normal.context().close();
   });
 });
+
+describe('large files go to device storage, not memory', () => {
+  let bigSrv;
+  before(async () => {
+    bigSrv = await startServer({ iceServers: [] });
+  });
+  after(() => bigSrv?.stop());
+
+  test('a 70 MB live transfer is written to storage and arrives byte for byte', async () => {
+    const sender = await device();
+    const receiver = await device();
+    const big = file('holiday-4k.mp4', 70 * 1024 * 1024 + 321, 'video/mp4');
+    // Playwright can't pass >50 MB from memory, so hand it a real file.
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'qd-big-'));
+    const bigPath = path.join(dir, big.name);
+    await fs.writeFile(bigPath, big.buffer);
+    await sender.goto(`${bigSrv.base}/`);
+    await sender.setInputFiles('.send-card input[type=file]', bigPath);
+    await sender.click('.send-card .btn-primary');
+    await sender.waitForSelector('[data-testid=share-link]');
+    await receiver.goto(await sender.inputValue('[data-testid=share-link]'));
+    const [download] = await Promise.all([
+      receiver.waitForEvent('download', { timeout: 120000 }),
+      receiver.click('[data-testid=accept]'),
+    ]);
+    await receiver.waitForSelector('[data-testid=done]');
+    assert.equal(await receiver.getAttribute('.done-card', 'data-storage'), 'disk');
+    assert.ok((await saved(download)).equals(big.buffer));
+    await fs.rm(dir, { recursive: true, force: true });
+    await sender.context().close();
+    await receiver.context().close();
+  });
+
+  test('upload mode and several files also work through storage', async () => {
+    const uploadSrv = await startServer({ iceServers: [] });
+    try {
+      const sender = await device();
+      const receiver = await device();
+      const files = [file('a.jpg', 300 * 1024, 'image/jpeg'), file('b.pdf', 1024 * 1024 + 7, 'application/pdf')];
+      await sender.goto(`${uploadSrv.base}/`);
+      await sender.setInputFiles('.send-card input[type=file]', files);
+      await sender.click('.seg-btn[data-mode=upload]');
+      await sender.click('.send-card .btn-primary');
+      await sender.waitForSelector('text=Uploaded', { timeout: 20000 });
+      const link = new URL(await sender.inputValue('[data-testid=share-link]'));
+      // ?disk forces the storage path even for small files.
+      await receiver.goto(`${uploadSrv.base}${link.pathname}?disk=1${link.hash}`);
+      await receiver.click('[data-testid=accept]');
+      await receiver.waitForSelector('[data-testid=done]');
+      assert.equal(await receiver.getAttribute('.done-card', 'data-storage'), 'disk');
+      const buttons = receiver.locator('.result .btn-secondary');
+      for (let i = 0; i < files.length; i++) {
+        const [dl] = await Promise.all([receiver.waitForEvent('download'), buttons.nth(i).click()]);
+        assert.ok((await saved(dl)).equals(files[i].buffer), `file ${i}`);
+      }
+      const [zip] = await Promise.all([receiver.waitForEvent('download'), receiver.click('text=Save all (.zip)')]);
+      assert.equal((await saved(zip)).readUInt32LE(0), 0x04034b50);
+      assert.deepEqual(receiver.errors, []);
+      await sender.context().close();
+      await receiver.context().close();
+    } finally {
+      await uploadSrv.stop();
+    }
+  });
+});

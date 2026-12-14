@@ -106,6 +106,7 @@ All settings are environment variables:
 | `SIGNUP_ENABLED` | `true` | Allow creating accounts |
 | `RELAY_ENABLED` | `true` | Relay Live transfers through the server when a direct connection fails |
 | `STUN_URLS` | Google + Cloudflare STUN | Comma-separated STUN servers |
+| `CLOUDFLARE_TURN_KEY_ID`, `CLOUDFLARE_TURN_API_TOKEN` | – | Cloudflare's free TURN relay (1,000 GB/month free). The server swaps the token for 24-hour credentials and gives them only to the two devices in a Live transfer |
 | `TURN_URLS`, `TURN_USERNAME`, `TURN_CREDENTIAL` | – | Optional TURN server (e.g. coturn) for strict corporate networks |
 | `ICE_SERVERS` | – | Full JSON `RTCIceServer[]` (overrides the STUN/TURN variables) |
 | `CHAT_ENABLED` | `true` | Offer anonymous chat |
@@ -122,6 +123,20 @@ All settings are environment variables:
 | `CONTACT_EMAIL` | – | Shown on the privacy page |
 | `RATE_CODE_FAILURES_PER_10MIN` | `10` | Wrong code attempts allowed per IP |
 | `RATE_CREATE_PER_HOUR` | `120` | Transfers created per IP per hour |
+
+## Relay for strict networks (TURN)
+
+Some mobile carriers and office networks block direct device-to-device connections. Without help, those Live transfers fall back to passing through the Switch Text server, which is slower and counts against the host's bandwidth. A TURN relay fixes that, and Cloudflare offers one free for up to 1,000 GB a month:
+
+1. Create a free account at **dash.cloudflare.com**, open **Realtime → TURN Server**, and **Create** a TURN key.
+2. Copy the **Turn Token ID** and the **API Token**.
+3. On Render, open the `switch-text` service and go to **Environment**. Add `CLOUDFLARE_TURN_KEY_ID` and `CLOUDFLARE_TURN_API_TOKEN`, then save.
+
+The server log then shows `TURN relay ready via Cloudflare`. If Cloudflare is ever unreachable, transfers keep working through the built-in server relay.
+
+## Large files on phones
+
+Receiving large files (64 MB and up) writes each decrypted piece straight to the browser's private storage (the Origin Private File System) through a worker, instead of holding the file in memory. That keeps memory low even for multi-gigabyte videos on iPhones. A quick self-check runs first, and if private storage is unavailable or full, the app falls back to memory. Leftover files are cleaned up automatically. On iPhone and iPad, **Save to Photos** opens the share sheet, so photos and videos can go straight to the Photos app.
 
 ## Advertising (optional)
 

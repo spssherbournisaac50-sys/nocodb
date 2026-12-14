@@ -18,6 +18,7 @@ import {
 } from './http.js';
 import { RateLimiter } from './rate-limit.js';
 import { SignalingHub } from './signaling.js';
+import { TurnProvider } from './turn.js';
 import { createNotFoundHandler, createStaticHandler } from './static.js';
 import { ChunkStore } from './storage.js';
 import { TransferService } from './transfers.js';
@@ -44,7 +45,9 @@ export async function createApp(config) {
   };
   const ipOf = (req) => clientIp(req, config.trustProxy);
 
-  const hub = new SignalingHub({ service, config, limiter: limits.sockets, trustProxyIp: ipOf });
+  const turn = new TurnProvider(config);
+  if (turn.enabled) turn.iceServers(); // warm the cache and log the result
+  const hub = new SignalingHub({ service, config, limiter: limits.sockets, trustProxyIp: ipOf, turn });
   service.hub = hub;
   const chat = new ChatHub({ config, transfers: service });
   hub.chat = chat;

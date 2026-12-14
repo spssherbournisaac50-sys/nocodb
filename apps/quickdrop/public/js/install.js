@@ -5,7 +5,7 @@ import { h, icon } from './ui.js';
 
 let deferred = null;
 const buttons = new Set();
-const isIos =
+export const isIos =
   /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const installed = () =>
   window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;

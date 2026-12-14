@@ -846,3 +846,114 @@ describe('chat abuse limits', () => {
     }
   });
 });
+
+describe('TURN relay (Cloudflare)', () => {
+  async function fakeCloudflare({ fail = false } = {}) {
+    const calls = [];
+    const server = (await import('node:http')).createServer((req, res) => {
+      let body = '';
+      req.on('data', (c) => { body += c; });
+      req.on('end', () => {
+        calls.push({ url: req.url, auth: req.headers.authorization, body: JSON.parse(body || '{}') });
+        if (fail) {
+          res.writeHead(500);
+          res.end();
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          iceServers: [
+            { urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.cloudflare.com:53'] },
+            {
+              urls: [
+                'turn:turn.cloudflare.com:3478?transport=udp',
+                'turn:turn.cloudflare.com:53?transport=udp',
+                'turns:turn.cloudflare.com:443?transport=tcp',
+              ],
+              username: 'short-lived-user',
+              credential: 'short-lived-pass',
+            },
+          ],
+        }));
+      });
+    });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    return { calls, base: `http://127.0.0.1:${server.address().port}`, close: () => server.close() };
+  }
+
+  async function pair(base, transferApi) {
+    const transfer = await createTransfer(transferApi, { files: [{ name: 'x', data: randomData(10) }], mode: 'direct' });
+    const open = async () => {
+      const ws = new WebSocket(`${base.replace('http', 'ws')}/ws`);
+      ws.msgs = [];
+      ws.on('message', (d) => ws.msgs.push(JSON.parse(d.toString())));
+      await new Promise((r) => ws.on('open', r));
+      return ws;
+    };
+    const host = await open();
+    host.send(JSON.stringify({ t: 'host', id: transfer.res.body.id, token: transfer.res.body.manageToken }));
+    await new Promise((r) => setTimeout(r, 50));
+    const peer = await open();
+    peer.send(JSON.stringify({ t: 'join', id: transfer.res.body.id }));
+    for (let i = 0; i < 50 && !(peer.msgs.some((m) => m.t === 'joined') && host.msgs.some((m) => m.t === 'peer-joined')); i++) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    const joined = peer.msgs.find((m) => m.t === 'joined');
+    const peerJoined = host.msgs.find((m) => m.t === 'peer-joined');
+    host.close();
+    peer.close();
+    return { joined, peerJoined };
+  }
+
+  test('both devices get short-lived TURN credentials; the API token stays on the server', async () => {
+    const cf = await fakeCloudflare();
+    const turnSrv = await startServer({
+      iceServers: [{ urls: ['stun:stun.l.google.com:19302'] }],
+      turn: { cloudflareKeyId: 'key-123', cloudflareApiToken: 'secret-token', cloudflareApiBase: cf.base },
+    });
+    try {
+      const turnApi = client(turnSrv.base);
+      const { joined, peerJoined } = await pair(turnSrv.base, turnApi);
+      const turnEntry = joined.iceServers.find((s) => s.username);
+      assert.deepEqual(turnEntry, {
+        urls: ['turn:turn.cloudflare.com:3478?transport=udp', 'turns:turn.cloudflare.com:443?transport=tcp'],
+        username: 'short-lived-user',
+        credential: 'short-lived-pass',
+      });
+      assert.deepEqual(peerJoined.iceServers, joined.iceServers);
+      assert.equal(cf.calls[0].url, '/v1/turn/keys/key-123/credentials/generate-ice-servers');
+      assert.equal(cf.calls[0].auth, 'Bearer secret-token');
+      assert.equal(cf.calls[0].body.ttl, 86400);
+
+      // Cached: a second transfer doesn't ask Cloudflare again.
+      await pair(turnSrv.base, turnApi);
+      assert.equal(cf.calls.length, 1);
+
+      // Never exposed to every visitor.
+      const config = await turnApi('GET', '/api/config');
+      assert.equal(JSON.stringify(config.body).includes('short-lived'), false);
+      assert.equal(JSON.stringify(config.body).includes('secret-token'), false);
+      const html = await (await fetch(`${turnSrv.base}/`)).text();
+      assert.equal(html.includes('short-lived'), false);
+    } finally {
+      await turnSrv.stop();
+      cf.close();
+    }
+  });
+
+  test('if Cloudflare is down, transfers still work with STUN and the server relay', async () => {
+    const cf = await fakeCloudflare({ fail: true });
+    const turnSrv = await startServer({
+      iceServers: [{ urls: ['stun:stun.l.google.com:19302'] }],
+      turn: { cloudflareKeyId: 'key-123', cloudflareApiToken: 'secret-token', cloudflareApiBase: cf.base },
+    });
+    try {
+      const { joined } = await pair(turnSrv.base, client(turnSrv.base));
+      assert.deepEqual(joined.iceServers, [{ urls: ['stun:stun.l.google.com:19302'] }]);
+      assert.equal(joined.relayEnabled, true);
+    } finally {
+      await turnSrv.stop();
+      cf.close();
+    }
+  });
+});

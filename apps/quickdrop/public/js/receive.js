@@ -2,6 +2,8 @@ import { api, explain, withRetry } from './api.js';
 import { chatDock } from './chat.js';
 import { adSlot } from './ads.js';
 import { keepScreenOn } from './wakelock.js';
+import { isIos } from './install.js';
+import { chooseSink, cleanupOldDiskFiles } from './sink.js';
 import { scanQr } from './qr.js';
 import { locateChunk } from './shared/chunks.js';
 import { codeLookup, normalizeCode, openKeyWithCode } from './shared/code.js';
@@ -25,34 +27,7 @@ import {
 } from './ui.js';
 
 const DOWNLOAD_CONCURRENCY = 4;
-const BLOB_FLUSH_BYTES = 32 * 1024 * 1024;
 const PREVIEW_MAX_BYTES = 200 * 1024 * 1024;
-
-// Collects decrypted chunks into Blobs. Flushing into Blob parts regularly lets
-// the browser page large files out to disk instead of holding them in memory.
-class BlobSink {
-  constructor(files) {
-    this.files = files.map((meta) => ({ meta, blobs: [], parts: [], pending: 0 }));
-  }
-
-  write(fileIndex, bytes) {
-    const f = this.files[fileIndex];
-    f.parts.push(bytes);
-    f.pending += bytes.length;
-    if (f.pending >= BLOB_FLUSH_BYTES) {
-      f.blobs.push(new Blob(f.parts));
-      f.parts = [];
-      f.pending = 0;
-    }
-  }
-
-  finish() {
-    return this.files.map(({ meta, blobs, parts }) => ({
-      ...meta,
-      blob: new Blob([...blobs, ...parts], { type: meta.type || 'application/octet-stream' }),
-    }));
-  }
-}
 
 const LIVE_ERRORS = {
   host_offline: 'The sender’s device is offline. Ask them to open the transfer page again, then retry.',
@@ -184,6 +159,8 @@ export function renderReceive(root, app, params) {
   const container = h('div', { class: 'receive-page' });
   root.append(container);
   const objectUrls = [];
+  const sinks = new Set();
+  cleanupOldDiskFiles();
   let active = null; // { abort } while receiving
   let disposed = false;
 
@@ -365,8 +342,6 @@ export function renderReceive(root, app, params) {
 
   async function accept(ctx) {
     const { manifest, info } = ctx;
-    const sink = ctx.sink || new BlobSink(manifest.files);
-    ctx.sink = sink;
     const abort = new AbortController();
     active = { abort };
     const releaseScreen = keepScreenOn();
@@ -416,10 +391,16 @@ export function renderReceive(root, app, params) {
     }
 
     try {
+      // Large files go straight to the device's storage instead of memory.
+      if (!ctx.sink) {
+        ctx.sink = await chooseSink(manifest, { forceDisk: new URLSearchParams(location.search).has('disk') });
+        sinks.add(ctx.sink);
+      }
+      const sink = ctx.sink;
       if (info.mode === 'upload') await receiveUpload(ctx, sink, onProgress, abort.signal);
       else await receiveLive(ctx, sink, onProgress, abort.signal, setRoute);
       clearInterval(stall);
-      showDone(ctx, sink.finish());
+      showDone(ctx, await sink.finish());
     } catch (err) {
       clearInterval(stall);
       if (disposed) return;
@@ -453,7 +434,7 @@ export function renderReceive(root, app, params) {
       }
     };
     for await (const plain of orderedMap(total, fetchChunk, DOWNLOAD_CONCURRENCY, ctx.received)) {
-      sink.write(locateChunk(ctx.manifest, ctx.received).fileIndex, plain);
+      await sink.write(locateChunk(ctx.manifest, ctx.received).fileIndex, plain);
       ctx.received++;
       ctx.bytes += plain.length;
       onProgress();
@@ -516,7 +497,7 @@ export function renderReceive(root, app, params) {
               } catch {
                 throw new Error('Part of the file failed its integrity check, so it was not saved.');
               }
-              sink.write(locateChunk(ctx.manifest, index).fileIndex, plain);
+              await sink.write(locateChunk(ctx.manifest, index).fileIndex, plain);
               ctx.received++;
               ctx.bytes += plain.length;
               onProgress();
@@ -561,6 +542,31 @@ export function renderReceive(root, app, params) {
         objectUrls.push(url);
         preview = h('div', { class: 'preview' }, h('video', { src: url, controls: true, playsinline: true, preload: 'metadata' }));
       }
+      // On phones the share sheet can put photos and videos straight into the
+      // gallery ("Save Video" / "Save Image" on iPhone).
+      const shareFile = file.blob instanceof File ? file.blob : new File([file.blob], safeName(file.name), { type: file.type || 'application/octet-stream' });
+      let canShare = false;
+      try {
+        canShare = Boolean(navigator.canShare?.({ files: [shareFile] }));
+      } catch {
+        canShare = false;
+      }
+      const media = /^(image|video)\//.test(file.type);
+      const shareBtn = canShare
+        ? h(
+          'button',
+          {
+            class: 'btn btn-primary btn-sm',
+            type: 'button',
+            onclick: () =>
+              navigator.share({ files: [shareFile], title: file.name }).catch((err) => {
+                if (err?.name !== 'AbortError') toast('Sharing didn’t work. Use Save instead.', 'error');
+              }),
+          },
+          icon(media ? 'image' : 'share'),
+          isIos && media ? 'Save to Photos' : 'Share',
+        )
+        : null;
       return h(
         'li',
         { class: 'result' },
@@ -571,7 +577,12 @@ export function renderReceive(root, app, params) {
           h('span', { class: 'file-name', title: file.name }, file.name),
           h('span', { class: 'file-size' }, formatBytes(file.size)),
         ),
-        h('button', { class: 'btn btn-secondary btn-sm', type: 'button', onclick: () => saveBlob(file.blob, file.name) }, icon('download'), 'Save'),
+        h(
+          'div',
+          { class: 'result-actions' },
+          shareBtn,
+          h('button', { class: 'btn btn-secondary btn-sm', type: 'button', onclick: () => saveBlob(file.blob, file.name) }, icon('download'), isIos && canShare ? 'Files' : 'Save'),
+        ),
       );
     });
 
@@ -617,7 +628,7 @@ export function renderReceive(root, app, params) {
     show(
       h(
         'section',
-        { class: 'card narrow done-card', 'aria-labelledby': 'done-title' },
+        { class: 'card narrow done-card', 'aria-labelledby': 'done-title', dataset: { storage: ctx.sink?.kind || 'memory' } },
         h('div', { class: 'done-head' }, h('div', { class: 'status-icon status-ok status-icon-lg' }, icon('check')), h('div', null, h('h2', { id: 'done-title', 'data-testid': 'done' }, 'Received'), h('p', { class: 'muted' }, summaryText(manifest)))),
         message,
         files.length ? h('ul', { class: 'results' }, ...cards) : null,
@@ -626,8 +637,10 @@ export function renderReceive(root, app, params) {
         adSlot(app, 'received'),
       ),
     );
-    // A single file is saved straight away, like a normal download.
-    if (files.length === 1) saveBlob(files[0].blob, files[0].name);
+    // A single file is saved straight away, like a normal download. Not on
+    // iPhone/iPad, where that lands in the Files app; there the "Save to Photos"
+    // button is the better choice.
+    if (files.length === 1 && !isIos) saveBlob(files[0].blob, files[0].name);
   }
 
   // The chat that comes with this transfer, shared with the sender's page.
@@ -660,6 +673,7 @@ export function renderReceive(root, app, params) {
       disposed = true;
       dock?.destroy();
       active?.abort.abort();
+      for (const sink of sinks) sink.dispose();
       setTimeout(() => objectUrls.forEach((u) => URL.revokeObjectURL(u)), 1000);
     },
   };

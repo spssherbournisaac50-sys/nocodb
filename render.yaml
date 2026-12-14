@@ -27,3 +27,8 @@ services:
       # Ping our own public address every 10 minutes so the free instance never sleeps.
       - key: KEEP_AWAKE
         value: "true"
+      # Free TURN relay from Cloudflare (optional): Realtime → TURN Server → Create.
+      - key: CLOUDFLARE_TURN_KEY_ID
+        sync: false
+      - key: CLOUDFLARE_TURN_API_TOKEN
+        sync: false

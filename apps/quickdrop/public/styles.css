@@ -1324,6 +1324,14 @@ main {
   object-fit: cover;
 }
 
+.result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  flex: none;
+}
+
 .result-body {
   flex: 1;
   min-width: 0;

@@ -240,3 +240,15 @@ describe('in-app browsers', async () => {
     assert.equal(inAppBrowserName('Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36'), null);
   });
 });
+
+describe('TURN credentials', async () => {
+  const { normalize } = await import('../server/turn.js');
+  test('keep TURN entries with credentials and drop port 53', () => {
+    assert.deepEqual(
+      normalize({ urls: ['turn:a:3478', 'turn:a:53?transport=udp', 'stun:a:3478'], username: 'u', credential: 'c' }),
+      [{ urls: ['turn:a:3478'], username: 'u', credential: 'c' }],
+    );
+    assert.deepEqual(normalize([{ urls: 'stun:x' }, { urls: ['turn:b:3478'] }]), []);
+    assert.deepEqual(normalize(undefined), []);
+  });
+});
